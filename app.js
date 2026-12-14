@@ -94,8 +94,8 @@ let curDate = today();
 $$('#tabbar button').forEach((b) => b.insertAdjacentHTML('afterbegin', icon(b.dataset.tab)));
 
 function render() {
-  if (!S.profile) { $('#tabbar').hidden = true; return renderOnboarding(); }
-  $('#tabbar').hidden = false;
+  if (!S.profile) { $('#tabbar').hidden = true; $('#askfab').hidden = true; return renderOnboarding(); }
+  $('#tabbar').hidden = false; $('#askfab').hidden = false;
   $$('#tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   if (tab === 'journal') renderJournal();
   else if (tab === 'resume') renderResume();
@@ -748,6 +748,80 @@ function renderProfil() {
     if (!confirm('Refaire le questionnaire ? Ton journal est conservé.')) return;
     ob = Object.assign(freshOb(), { goal: p.goal, sex: p.sex, age: p.age, height: p.height, weight: currentWeight(), activity: p.activity, maintMode: p.maintMode, maintManual: p.maintManual || '', sportIncluded: !p.addSport, deficit: Math.abs(p.delta) });
     S.profile = null; render();
+  };
+}
+
+/* ============ Demander à Claude (gratuit : copier le contexte + ouvrir Claude) ============ */
+$('#askfab').innerHTML = icon('spark');
+$('#askfab').onclick = () => openAsk();
+
+function contextText(question) {
+  const p = S.profile, t = targets(), k = curDate, d = peekDay(k), tot = dayTotals(k);
+  const goal = GOALS.find((g) => g.id === p.goal).name;
+  const lines = [];
+  lines.push('Voici mes données de suivi (app perso). Réponds en français, de façon concrète et chiffrée.');
+  lines.push('');
+  lines.push('PROFIL');
+  lines.push(`- ${p.sex === 'm' ? 'Homme' : 'Femme'}, ${p.age} ans, ${p.height} cm, ${r1(currentWeight())} kg`);
+  lines.push(`- Objectif : ${goal}`);
+  lines.push(`- Maintien : ${fmt(t.maint)} kcal (${p.maintMode === 'manual' ? 'saisi à la main' : 'calculé : Mifflin-St Jeor × ' + p.activity})`);
+  lines.push(`- ${p.delta < 0 ? 'Déficit' : p.delta > 0 ? 'Surplus' : 'Écart'} : ${fmt(Math.abs(p.delta))} kcal/jour → objectif ${fmt(t.kcal)} kcal`);
+  lines.push(`- Cibles : protéines ${t.prot} g (${p.protPerKg} g/kg), glucides ${t.carbs} g, lipides ${t.fat} g`);
+  lines.push(`- Sport du journal ${p.addSport ? 'ajouté au budget' : 'déjà inclus dans le maintien'} ; dépense sport estimée en net (MET − 1)`);
+  lines.push('');
+  lines.push(`JOURNAL DU ${dateSub(k).toUpperCase()}`);
+  lines.push(`- Mangé ${fmt(tot.kcal)} kcal / budget ${fmt(tot.budget)} · P ${r0(tot.prot)} g · G ${r0(tot.carbs)} g · L ${r0(tot.fat)} g`);
+  MEALS.forEach((m) => {
+    const list = d.meals[m.id];
+    if (list.length) lines.push(`- ${m.name} : ${list.map((e) => `${e.food.name}${e.food.brand ? ' (' + e.food.brand + ')' : ''} ${r0(e.grams)} g = ${fmt(entryValues(e).kcal)} kcal`).join(' ; ')}`);
+  });
+  if (d.sport.length) lines.push(`- Sport : ${d.sport.map((s) => `${s.name}${s.steps ? ' ' + fmt(s.steps) + ' pas' : s.min ? ' ' + s.min + ' min' : ''} = ${fmt(s.kcal)} kcal`).join(' ; ')}`);
+  lines.push('');
+  lines.push('7 DERNIERS JOURS');
+  const days = [...Array(7)].map((_, i) => shiftDate(k, i - 6));
+  const logged = days.map((x) => ({ x, ...dayTotals(x) })).filter((v) => v.kcal > 0);
+  lines.push(`- Jours notés : ${logged.length}/7${logged.length ? ` · moyenne ${fmt(logged.reduce((a, v) => a + v.kcal, 0) / logged.length)} kcal` : ''}`);
+  const sessions = days.flatMap((x) => peekDay(x).sport.map((s) => `${parseKey(x).toLocaleDateString('fr-CH', { weekday: 'short' })} ${s.name}${s.steps ? ' ' + fmt(s.steps) + ' pas' : s.min ? ' ' + s.min + ' min' : ''}`));
+  lines.push(`- Séances : ${sessions.length ? sessions.join(' ; ') : 'aucune'}`);
+  const w = [...S.weights].sort((a, b) => a.date.localeCompare(b.date)).slice(-6);
+  if (w.length) lines.push(`- Poids : ${w.map((x) => `${x.date.slice(5).split('-').reverse().join('.')} ${r1(x.kg)} kg`).join(' · ')}`);
+  lines.push('');
+  lines.push('MA QUESTION');
+  lines.push(question || '(écris ta question ici)');
+  return lines.join('\n');
+}
+
+const ASK_IDEAS = [
+  'Ma journée est-elle cohérente avec mon objectif ?',
+  'Que manger ce soir pour atteindre mes protéines ?',
+  'Mon déficit est-il adapté à mon objectif ?',
+  'Propose-moi une séance de musculation de 45 min.',
+];
+
+function openAsk() {
+  const sh = openSheet('Demander à Claude', `
+    <p class="note">Gratuit : l'app copie tes chiffres et ta question, puis ouvre Claude. Tu n'as plus qu'à coller.</p>
+    <div class="list form"><textarea id="askq" rows="3" placeholder="Ta question…"></textarea></div>
+    <div class="chips">${ASK_IDEAS.map((q, i) => `<button class="chip" data-idea="${i}">${esc(q)}</button>`).join('')}</div>
+    <button class="btn wide" id="askgo">${icon('copy')}&nbsp;Copier et ouvrir Claude</button>
+    <details class="peek"><summary>Voir ce qui sera copié</summary><pre id="askpre"></pre></details>
+    <p class="note">Rien n'est envoyé automatiquement. Le texte ne contient ni ton nom ni ton e-mail.</p>`);
+  const upd = () => { $('#askpre').textContent = contextText($('#askq').value.trim()); };
+  upd();
+  $('#askq').oninput = upd;
+  sh.querySelectorAll('[data-idea]').forEach((b) => b.onclick = () => { $('#askq').value = ASK_IDEAS[+b.dataset.idea]; upd(); });
+  $('#askgo').onclick = async () => {
+    const text = contextText($('#askq').value.trim());
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch {}
+    if (!ok) {
+      $('#askpre').closest('details').open = true;
+      const r = document.createRange(); r.selectNodeContents($('#askpre'));
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      return toast('Copie auto impossible : sélectionne le texte et copie-le');
+    }
+    toast('Copié ! Colle-le dans Claude');
+    setTimeout(() => { window.location.href = 'https://claude.ai/new'; }, 600);
   };
 }
 

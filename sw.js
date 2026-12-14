@@ -1,5 +1,5 @@
 // Garde l'app utilisable hors connexion. Changer VERSION à chaque mise à jour.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'data.js', 'vendor/zxing.min.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {

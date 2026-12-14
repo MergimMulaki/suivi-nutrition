@@ -23,10 +23,10 @@ window.ACTIVITIES = [
 ];
 
 window.MEALS = [
-  { id: 'breakfast', name: 'Petit-déjeuner', icon: '☕' },
-  { id: 'lunch', name: 'Déjeuner', icon: '🥗' },
-  { id: 'dinner', name: 'Dîner', icon: '🍲' },
-  { id: 'snack', name: 'Collations', icon: '🍎' },
+  { id: 'breakfast', name: 'Petit-déjeuner', icon: 'breakfast' },
+  { id: 'lunch', name: 'Déjeuner', icon: 'lunch' },
+  { id: 'dinner', name: 'Dîner', icon: 'dinner' },
+  { id: 'snack', name: 'Collations', icon: 'snack' },
 ];
 
 window.ACTIVITY_LEVELS = [
@@ -36,8 +36,32 @@ window.ACTIVITY_LEVELS = [
   { v: 1.725, name: 'Très actif', desc: 'Sport intense presque tous les jours' },
 ];
 
+// delta = écart de départ par rapport au maintien (kcal/jour), modifiable ensuite.
+// prot = protéines de départ en g par kg de poids (ISSN 2017 : 1,4-2,0 g/kg/j pour les personnes
+// qui s'entraînent ; jusqu'à 2,3-3,1 g/kg/j en déficit chez les pratiquants de musculation).
 window.GOALS = [
-  { id: 'lose', name: 'Perdre du poids', delta: -500 },
-  { id: 'maintain', name: 'Maintenir mon poids', delta: 0 },
-  { id: 'gain', name: 'Prendre du muscle', delta: 300 },
+  { id: 'lose', name: 'Perdre du poids', desc: 'Déficit calorique', delta: -500, prot: 1.8 },
+  { id: 'recomp', name: 'Perdre du gras et prendre du muscle', desc: 'Déficit modéré, protéines élevées, musculation', delta: -300, prot: 2.0 },
+  { id: 'maintain', name: 'Maintenir mon poids', desc: 'Manger autant que je dépense', delta: 0, prot: 1.6 },
+  { id: 'gain', name: 'Prendre du muscle', desc: 'Léger surplus calorique', delta: 300, prot: 1.8 },
 ];
+
+// Icônes au trait (style iOS), 24×24
+window.ICONS = {
+  journal: '<path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z"/><path d="M6 3v18"/><path d="M10 8h5M10 12h5"/>',
+  resume: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  profil: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  breakfast: '<path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 4v3M4.9 8.9l2 2M19.1 8.9l-2 2"/>',
+  lunch: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  dinner: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+  snack: '<path d="M12 7c-1-2-4-3-6-1.5S3 11 4.5 15s4 6 5.5 6 1.5-.7 2-.7 .5.7 2 .7 4-2 5.5-6S20 7 18 5.5 13 5 12 7z"/><path d="M12 7c0-2 1-3.5 3-4"/>',
+  sport: '<path d="M12 2c1 3 4 5 4 9a4 4 0 0 1-8 0c0-2 1-3 1-3s.5 2 2 2c0-3-1-5 1-8z"/><path d="M8 15a4 4 0 0 0 8 0"/>',
+  scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 8v8M10 8v8M13 8v8M17 8v8"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  left: '<path d="M15 5l-7 7 7 7"/>',
+  right: '<path d="M9 5l7 7-7 7"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
+};

@@ -6,20 +6,39 @@ const blank = () => ({ profile: null, foods: {}, recents: [], diary: {}, weights
 let S = load();
 
 function load() {
-  try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY)) || {}); }
-  catch { return blank(); }
+  try {
+    const s = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY)) || {});
+    if (s.profile) s.profile = migrate(s.profile);
+    return s;
+  } catch { return blank(); }
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
 
+// Profils créés avec la version 1 → nouveau format (maintien + écart + protéines/kg)
+function migrate(p) {
+  if (p.maintMode) return p;
+  const g = GOALS.find((x) => x.id === p.goal) || GOALS[2];
+  p.maintMode = p.kcalOverride ? 'manual' : 'calc';
+  if (p.kcalOverride) p.maintManual = p.kcalOverride - g.delta;
+  p.delta = g.delta; p.protPerKg = g.prot; p.addSport = true;
+  delete p.kcal; delete p.kcalOverride; delete p.macroPct;
+  return p;
+}
+
 /* ============ Outils ============ */
 const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const r0 = (n) => Math.round(n || 0);
 const r1 = (n) => Math.round((n || 0) * 10) / 10;
 const num = (v) => { const n = parseFloat(String(v).replace(',', '.')); return isFinite(n) ? n : 0; };
+const fmt = (n) => r0(n).toLocaleString('fr-CH');
 const dkey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const today = () => dkey(new Date());
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const icon = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+function parseKey(k) { const [Y, M, D] = k.split('-').map(Number); return new Date(Y, M - 1, D); }
+function shiftDate(k, n) { const d = parseKey(k); d.setDate(d.getDate() + n); return dkey(d); }
 
 function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
@@ -30,24 +49,25 @@ function day(k) {
   if (!S.diary[k]) S.diary[k] = { meals: { breakfast: [], lunch: [], dinner: [], snack: [] }, sport: [] };
   return S.diary[k];
 }
+function peekDay(k) { return S.diary[k] || { meals: { breakfast: [], lunch: [], dinner: [], snack: [] }, sport: [] }; }
 
 function currentWeight() {
   const w = [...S.weights].sort((a, b) => a.date.localeCompare(b.date)).pop();
   return w ? w.kg : S.profile?.weight || 70;
 }
 
-/* ============ Calcul de l'objectif ============ */
-// BMR : équation de Mifflin-St Jeor ; dépense = BMR × niveau d'activité ; + écart selon l'objectif.
-function computeGoal(p) {
-  const bmr = 10 * p.weight + 6.25 * p.height - 5 * p.age + (p.sex === 'm' ? 5 : -161);
-  const goal = GOALS.find((g) => g.id === p.goal) || GOALS[1];
-  return r0(bmr * p.activity + goal.delta);
-}
-function targets() {
-  const p = S.profile;
-  const kcal = p.kcalOverride || p.kcal;
-  const [pp, cp, fp] = p.macroPct || [25, 45, 30];
-  return { kcal, prot: r0((kcal * pp) / 100 / 4), carbs: r0((kcal * cp) / 100 / 4), fat: r0((kcal * fp) / 100 / 9) };
+/* ============ Calculs de l'objectif ============ */
+// Métabolisme de base : équation de Mifflin-St Jeor.
+function bmrOf(p, kg) { return 10 * kg + 6.25 * p.height - 5 * p.age + (p.sex === 'm' ? 5 : -161); }
+// Maintien : soit calculé (BMR × niveau d'activité), soit saisi à la main.
+function maintenanceOf(p, kg) { return p.maintMode === 'manual' ? num(p.maintManual) : r0(bmrOf(p, kg) * p.activity); }
+function targets(p = S.profile, kg = currentWeight()) {
+  const maint = maintenanceOf(p, kg);
+  const kcal = r0(maint + num(p.delta));
+  const prot = r0(num(p.protPerKg) * kg);
+  const fat = r0((kcal * 0.3) / 9);                       // 30 % des calories
+  const carbs = Math.max(0, r0((kcal - prot * 4 - fat * 9) / 4)); // le reste
+  return { maint, kcal, prot, carbs, fat, bmr: r0(bmrOf(p, kg)) };
 }
 
 /* ============ Totaux ============ */
@@ -60,10 +80,10 @@ function sumEntries(list) {
     { kcal: 0, prot: 0, carbs: 0, fat: 0 });
 }
 function dayTotals(k) {
-  const d = day(k);
-  const all = Object.values(d.meals).flat();
-  const t = sumEntries(all);
+  const d = peekDay(k);
+  const t = sumEntries(Object.values(d.meals).flat());
   t.sport = d.sport.reduce((a, s) => a + s.kcal, 0);
+  t.budget = targets().kcal + (S.profile.addSport ? t.sport : 0);
   return t;
 }
 
@@ -71,10 +91,12 @@ function dayTotals(k) {
 let tab = 'journal';
 let curDate = today();
 
+$$('#tabbar button').forEach((b) => b.insertAdjacentHTML('afterbegin', icon(b.dataset.tab)));
+
 function render() {
   if (!S.profile) { $('#tabbar').hidden = true; return renderOnboarding(); }
   $('#tabbar').hidden = false;
-  document.querySelectorAll('#tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  $$('#tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   if (tab === 'journal') renderJournal();
   else if (tab === 'resume') renderResume();
   else renderProfil();
@@ -84,155 +106,232 @@ $('#tabbar').addEventListener('click', (e) => {
   tab = b.dataset.tab; render(); window.scrollTo(0, 0);
 });
 
+/* ============ Éléments communs ============ */
+function segmented(id, opts, val) {
+  return `<div class="seg" id="${id}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+}
+function deltaLabel(goal) { return goal === 'gain' ? 'Surplus' : 'Déficit'; }
+function belowBmrWarning(t) {
+  return t.kcal < t.bmr
+    ? `<p class="warn">Ton objectif (${fmt(t.kcal)} kcal) est sous ton métabolisme de base estimé (${fmt(t.bmr)} kcal). Un déficit plus petit est plus facile à tenir et protège mieux le muscle. En cas de doute, demande l'avis d'un·e diététicien·ne.</p>`
+    : '';
+}
+
 /* ============ Premier lancement ============ */
-let ob = { step: 0, sex: 'm', age: '', height: '', weight: '', activity: 1.375, goal: 'maintain' };
+let ob = null;
+function freshOb() {
+  return { step: 0, goal: 'recomp', sex: 'm', age: '', height: '', weight: '', activity: 1.375, maintMode: 'calc', maintManual: '', sportIncluded: false, deficit: 300 };
+}
+function obProfile() {
+  const g = GOALS.find((x) => x.id === ob.goal);
+  const dAbs = Math.abs(num(ob.deficit));
+  return {
+    sex: ob.sex, age: num(ob.age), height: num(ob.height), weight: num(ob.weight), activity: ob.activity, goal: ob.goal,
+    maintMode: ob.maintMode, maintManual: num(ob.maintManual), addSport: !(ob.maintMode === 'manual' && ob.sportIncluded),
+    delta: ob.goal === 'maintain' ? 0 : ob.goal === 'gain' ? dAbs : -dAbs, protPerKg: g.prot,
+  };
+}
 
 function renderOnboarding() {
-  const steps = [
-    () => `
-      <h1>Bienvenue 👋</h1>
-      <p class="muted">Quelques questions pour calculer ton objectif de calories. Tout reste sur ton téléphone.</p>
-      <h3>Ton objectif</h3>
-      <div class="choices">${GOALS.map((g) => `<button class="choice ${ob.goal === g.id ? 'sel' : ''}" data-set="goal" data-v="${g.id}">${g.name}</button>`).join('')}</div>`,
-    () => `
-      <h1>Toi</h1>
-      <h3>Sexe (pour le calcul du métabolisme)</h3>
-      <div class="choices row">
-        <button class="choice ${ob.sex === 'm' ? 'sel' : ''}" data-set="sex" data-v="m">Homme</button>
-        <button class="choice ${ob.sex === 'f' ? 'sel' : ''}" data-set="sex" data-v="f">Femme</button>
-      </div>
-      <label>Âge<input id="ob-age" inputmode="numeric" value="${esc(ob.age)}" placeholder="ex. 30"></label>
-      <label>Taille (cm)<input id="ob-height" inputmode="numeric" value="${esc(ob.height)}" placeholder="ex. 178"></label>
-      <label>Poids (kg)<input id="ob-weight" inputmode="decimal" value="${esc(ob.weight)}" placeholder="ex. 75"></label>`,
-    () => `
-      <h1>Ton activité</h1>
-      <p class="muted">Hors séances de sport notées dans le journal, ton quotidien est plutôt…</p>
-      <div class="choices">${ACTIVITY_LEVELS.map((a) => `<button class="choice ${ob.activity === a.v ? 'sel' : ''}" data-set="activity" data-v="${a.v}"><b>${a.name}</b><small>${a.desc}</small></button>`).join('')}</div>`,
-    () => {
-      const p = toProfile();
-      return `
-      <h1>Ton objectif du jour</h1>
-      <div class="bigkcal">${p.kcal}<span>kcal / jour</span></div>
-      <p class="muted">Calcul : métabolisme de base (équation de Mifflin-St Jeor) × niveau d'activité${p.goal === 'lose' ? ', moins 500 kcal' : p.goal === 'gain' ? ', plus 300 kcal' : ''}. C'est une estimation : ajuste-la dans Profil après 2-3 semaines selon l'évolution de ton poids.</p>
-      <p class="muted">Les calories de tes séances de sport s'ajoutent à ce budget le jour même.</p>`;
-    },
-  ];
+  if (!ob) ob = freshOb();
+  const steps = [stepGoal, stepBody, stepMaint, stepDeficit, stepSummary];
+  const last = ob.step === steps.length - 1;
   $('#app').innerHTML = `
     <div class="onb">
-      <div class="dots">${steps.map((_, i) => `<i class="${i <= ob.step ? 'on' : ''}"></i>`).join('')}</div>
+      <div class="progress"><i style="width:${((ob.step + 1) / steps.length) * 100}%"></i></div>
       ${steps[ob.step]()}
-      <div class="onb-nav">
-        ${ob.step > 0 ? '<button class="btn ghost" id="ob-back">Retour</button>' : '<span></span>'}
-        <button class="btn" id="ob-next">${ob.step === steps.length - 1 ? "C'est parti" : 'Continuer'}</button>
-      </div>
+    </div>
+    <div class="onb-nav">
+      ${ob.step > 0 ? `<button class="btn plain" id="ob-back">${icon('left')}Retour</button>` : '<span></span>'}
+      <button class="btn" id="ob-next">${last ? 'Commencer' : 'Continuer'}</button>
     </div>`;
-  $('#app').querySelectorAll('[data-set]').forEach((b) => b.onclick = () => {
-    keepObInputs();
-    const k = b.dataset.set; ob[k] = k === 'activity' ? +b.dataset.v : b.dataset.v; renderOnboarding();
+  $$('[data-pick]').forEach((b) => b.onclick = () => {
+    keepOb(); const k = b.dataset.pick; ob[k] = k === 'activity' ? +b.dataset.v : b.dataset.v;
+    if (k === 'goal') ob.deficit = Math.abs(GOALS.find((g) => g.id === ob.goal).delta);
+    renderOnboarding();
   });
-  $('#ob-back') && ($('#ob-back').onclick = () => { keepObInputs(); ob.step--; renderOnboarding(); });
+  $$('.seg').forEach((sg) => sg.querySelectorAll('button').forEach((b) => b.onclick = () => {
+    keepOb(); const k = sg.id.replace('seg-', ''); ob[k] = b.dataset.v === 'true' ? true : b.dataset.v === 'false' ? false : b.dataset.v; renderOnboarding();
+  }));
+  $$('[data-def]').forEach((b) => b.onclick = () => { ob.deficit = +b.dataset.def; renderOnboarding(); });
+  const live = $('#ob-deficit') || $('#ob-maintManual');
+  if (live) live.oninput = () => { keepOb(); const t = $('#live'); if (t) t.innerHTML = liveLine(); };
+  $('#ob-back') && ($('#ob-back').onclick = () => { keepOb(); ob.step--; if (ob.step === 3 && ob.goal === 'maintain') ob.step--; renderOnboarding(); });
   $('#ob-next').onclick = () => {
-    keepObInputs();
+    keepOb();
     if (ob.step === 1) {
       const a = num(ob.age), h = num(ob.height), w = num(ob.weight);
       if (a < 14 || a > 100 || h < 120 || h > 230 || w < 35 || w > 250) return toast('Vérifie âge, taille et poids');
     }
-    if (ob.step < steps.length - 1) { ob.step++; return renderOnboarding(); }
-    S.profile = toProfile();
+    if (ob.step === 2 && ob.maintMode === 'manual' && (num(ob.maintManual) < 1000 || num(ob.maintManual) > 6000)) return toast('Indique ton maintien en kcal (1000-6000)');
+    if (ob.step === 3 && ob.goal === 'maintain') ob.deficit = 0;
+    if (!last) { ob.step++; if (ob.step === 3 && ob.goal === 'maintain') ob.step++; renderOnboarding(); return window.scrollTo(0, 0); }
+    S.profile = obProfile();
     S.weights = S.weights.filter((x) => x.date !== today()).concat({ date: today(), kg: S.profile.weight });
-    save(); render();
+    ob = null; save(); render();
   };
 }
-function keepObInputs() {
-  ['age', 'height', 'weight'].forEach((k) => { const i = $('#ob-' + k); if (i) ob[k] = i.value; });
+function keepOb() {
+  ['age', 'height', 'weight', 'maintManual', 'deficit'].forEach((k) => { const i = $('#ob-' + k); if (i) ob[k] = i.value; });
 }
-function toProfile() {
-  const p = { sex: ob.sex, age: num(ob.age), height: num(ob.height), weight: num(ob.weight), activity: ob.activity, goal: ob.goal, macroPct: [25, 45, 30] };
-  p.kcal = computeGoal(p);
-  return p;
+function liveLine() {
+  const p = obProfile(); const t = targets(p, p.weight);
+  return `Maintien ${fmt(t.maint)} ${p.delta <= 0 ? '−' : '+'} ${fmt(Math.abs(p.delta))} = <b>${fmt(t.kcal)} kcal / jour</b>`;
+}
+function stepGoal() {
+  return `<h1>Ton objectif</h1>
+    <p class="sub">Il fixe ton déficit de départ et tes protéines. Tout reste modifiable dans Profil.</p>
+    <div class="list">${GOALS.map((g) => `<button class="row pick ${ob.goal === g.id ? 'sel' : ''}" data-pick="goal" data-v="${g.id}"><span><b>${g.name}</b><small>${g.desc}</small></span><i class="radio"></i></button>`).join('')}</div>`;
+}
+function stepBody() {
+  return `<h1>À propos de toi</h1>
+    <p class="sub">Pour estimer ton métabolisme de base et ton besoin en protéines.</p>
+    ${segmented('seg-sex', [['m', 'Homme'], ['f', 'Femme']], ob.sex)}
+    <div class="list form">
+      <label class="field"><span>Âge</span><input id="ob-age" inputmode="numeric" value="${esc(ob.age)}" placeholder="30"><em>ans</em></label>
+      <label class="field"><span>Taille</span><input id="ob-height" inputmode="numeric" value="${esc(ob.height)}" placeholder="178"><em>cm</em></label>
+      <label class="field"><span>Poids</span><input id="ob-weight" inputmode="decimal" value="${esc(ob.weight)}" placeholder="80"><em>kg</em></label>
+    </div>`;
+}
+function stepMaint() {
+  const p = obProfile();
+  const manual = ob.maintMode === 'manual';
+  return `<h1>Ton maintien</h1>
+    <p class="sub">Les calories que tu dépenses en une journée : métabolisme de base + marche + activité.</p>
+    ${segmented('seg-maintMode', [['calc', 'Calculer pour moi'], ['manual', 'Je le connais']], ob.maintMode)}
+    ${manual ? `
+      <div class="list form">
+        <label class="field"><span>Maintien</span><input id="ob-maintManual" inputmode="numeric" value="${esc(ob.maintManual)}" placeholder="2600"><em>kcal</em></label>
+      </div>
+      <p class="label">Ce chiffre inclut-il déjà tes séances de sport ?</p>
+      ${segmented('seg-sportIncluded', [['false', 'Non'], ['true', 'Oui, déjà compris']], String(ob.sportIncluded))}
+      <p class="note">${ob.sportIncluded
+        ? 'Les séances notées dans le journal resteront visibles, mais ne s\'ajouteront pas à ton budget (sinon elles compteraient deux fois).'
+        : 'Les séances notées dans le journal s\'ajouteront à ton budget du jour.'}</p>`
+    : `
+      <p class="label">Hors séances de sport, ton quotidien est plutôt…</p>
+      <div class="list">${ACTIVITY_LEVELS.map((a) => `<button class="row pick ${ob.activity === a.v ? 'sel' : ''}" data-pick="activity" data-v="${a.v}"><span><b>${a.name}</b><small>${a.desc}</small></span><i class="radio"></i></button>`).join('')}</div>
+      <p class="note">Estimation : ${fmt(targets(p, p.weight).bmr)} kcal de métabolisme de base (Mifflin-St Jeor) × ${ob.activity} = <b>${fmt(targets(p, p.weight).maint)} kcal</b>.</p>`}`;
+}
+function stepDeficit() {
+  const label = deltaLabel(ob.goal);
+  const chips = ob.goal === 'gain' ? [150, 250, 300, 400] : [200, 300, 400, 500];
+  return `<h1>${label} par jour</h1>
+    <p class="sub">${ob.goal === 'gain' ? 'Combien de calories au-dessus de ton maintien.' : 'Combien de calories sous ton maintien, chaque jour.'}</p>
+    <div class="list form">
+      <label class="field"><span>${label}</span><input id="ob-deficit" inputmode="numeric" value="${esc(ob.deficit)}"><em>kcal</em></label>
+    </div>
+    <div class="chips">${chips.map((c) => `<button class="chip ${num(ob.deficit) === c ? 'on' : ''}" data-def="${c}">${c}</button>`).join('')}</div>
+    <p class="note" id="live">${liveLine()}</p>
+    ${ob.goal === 'recomp' ? '<p class="note">Pour perdre du gras en gardant ou gagnant du muscle, un déficit modéré, des protéines élevées et de la musculation régulière vont ensemble.</p>' : ''}`;
+}
+function stepSummary() {
+  const p = obProfile(); const t = targets(p, p.weight);
+  return `<h1>Ton plan</h1>
+    <div class="hero"><b>${fmt(t.kcal)}</b><span>kcal par jour</span></div>
+    <div class="list">
+      <div class="row"><span>Maintien</span><b>${fmt(t.maint)} kcal</b></div>
+      <div class="row"><span>${deltaLabel(p.goal)}</span><b>${p.delta === 0 ? '—' : fmt(Math.abs(p.delta)) + ' kcal'}</b></div>
+      <div class="row"><span>Protéines</span><b>${t.prot} g <small>(${p.protPerKg} g/kg)</small></b></div>
+      <div class="row"><span>Glucides</span><b>${t.carbs} g</b></div>
+      <div class="row"><span>Lipides</span><b>${t.fat} g</b></div>
+    </div>
+    ${belowBmrWarning(t)}
+    <p class="note">Protéines : repère de l'ISSN (1,4 à 2,0 g/kg par jour pour les personnes qui s'entraînent). Lipides : 30 % des calories, glucides : le reste. Après 2-3 semaines, ajuste ton maintien selon l'évolution réelle de ton poids.</p>`;
 }
 
 /* ============ Journal ============ */
-function dateLabel(k) {
-  const t = today();
-  const y = dkey(new Date(Date.now() - 864e5));
-  if (k === t) return "Aujourd'hui";
-  if (k === y) return 'Hier';
-  const [Y, M, D] = k.split('-').map(Number);
-  return new Date(Y, M - 1, D).toLocaleDateString('fr-CH', { weekday: 'long', day: 'numeric', month: 'long' });
+function dateTitle(k) {
+  if (k === today()) return "Aujourd'hui";
+  if (k === shiftDate(today(), -1)) return 'Hier';
+  if (k === shiftDate(today(), 1)) return 'Demain';
+  return cap(parseKey(k).toLocaleDateString('fr-CH', { weekday: 'long' }));
 }
-function parseKey(k) { const [Y, M, D] = k.split('-').map(Number); return new Date(Y, M - 1, D); }
-function shiftDate(k, n) {
-  const [Y, M, D] = k.split('-').map(Number);
-  return dkey(new Date(Y, M - 1, D + n));
-}
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+function dateSub(k) { return cap(parseKey(k).toLocaleDateString('fr-CH', { weekday: 'long', day: 'numeric', month: 'long' })); }
 
-function ring(eaten, budget) {
-  const R = 70, C = 2 * Math.PI * R;
+function ring(eaten, budget, size = 184, stroke = 14) {
+  const R = (size - stroke) / 2, C = 2 * Math.PI * R;
   const pct = budget > 0 ? Math.min(eaten / budget, 1) : 0;
-  const over = eaten > budget;
-  return `<svg viewBox="0 0 170 170" class="ring">
-    <circle cx="85" cy="85" r="${R}" class="ring-bg"/>
-    <circle cx="85" cy="85" r="${R}" class="ring-fg ${over ? 'over' : ''}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}" transform="rotate(-90 85 85)"/>
+  return `<svg viewBox="0 0 ${size} ${size}" class="ring" width="${size}" height="${size}">
+    <defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D9774F"/><stop offset="1" stop-color="#B5512F"/></linearGradient></defs>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${R}" class="ring-bg" stroke-width="${stroke}"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${R}" class="ring-fg ${eaten > budget ? 'over' : ''}" stroke-width="${stroke}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
   </svg>`;
 }
-function bar(label, v, t) {
+function miniRing(pct, over) {
+  const R = 15, C = 2 * Math.PI * R;
+  return `<svg viewBox="0 0 36 36" class="mini"><circle cx="18" cy="18" r="${R}" class="ring-bg" stroke-width="3.5"/><circle cx="18" cy="18" r="${R}" class="ring-fg ${over ? 'over' : ''}" stroke-width="3.5" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - Math.min(pct, 1))}" transform="rotate(-90 18 18)"/></svg>`;
+}
+function macro(label, v, t, cls) {
   const pct = t > 0 ? Math.min((v / t) * 100, 100) : 0;
-  return `<div class="macro"><span>${label}</span><div class="mbar"><i style="width:${pct}%" class="${v > t ? 'over' : ''}"></i></div><small>${r0(v)} / ${t} g</small></div>`;
+  return `<div class="macro"><small>${label}</small><div class="mbar"><i class="${cls} ${v > t * 1.05 ? 'over' : ''}" style="width:${pct}%"></i></div><span><b>${r0(v)}</b> / ${t} g</span></div>`;
+}
+function weekStrip(k) {
+  const d = parseKey(k); const monday = shiftDate(k, -((d.getDay() + 6) % 7));
+  return `<div class="week">${[...Array(7)].map((_, i) => {
+    const dk = shiftDate(monday, i); const t = dayTotals(dk);
+    const pct = t.budget ? t.kcal / t.budget : 0;
+    return `<button class="wd ${dk === k ? 'cur' : ''} ${dk === today() ? 'tod' : ''}" data-day="${dk}">
+      <small>${parseKey(dk).toLocaleDateString('fr-CH', { weekday: 'narrow' })}</small>
+      <span class="wr">${miniRing(pct, t.kcal > t.budget)}<em>${parseKey(dk).getDate()}</em></span></button>`;
+  }).join('')}</div>`;
 }
 
 function renderJournal() {
-  const k = curDate, d = day(k), t = dayTotals(k), g = targets();
-  const budget = g.kcal + t.sport;
-  const left = budget - t.kcal;
+  const k = curDate, d = peekDay(k), t = dayTotals(k), g = targets();
+  const left = t.budget - t.kcal;
   $('#app').innerHTML = `
-    <header class="dayhead">
-      <button class="icon" id="prev" aria-label="Jour précédent">‹</button>
-      <button class="daytitle" id="today">${esc(dateLabel(k))}</button>
-      <button class="icon" id="next" aria-label="Jour suivant">›</button>
+    <header class="largetitle">
+      <div><small>${esc(dateSub(k))}</small><h1>${esc(dateTitle(k))}</h1></div>
+      <div class="navbtns"><button class="round" id="prev" aria-label="Jour précédent">${icon('left')}</button><button class="round" id="next" aria-label="Jour suivant">${icon('right')}</button></div>
     </header>
+    ${weekStrip(k)}
     <section class="card summary">
       <div class="sumrow">
-        <div class="stat"><b>${r0(t.kcal)}</b><small>Mangé</small></div>
-        <div class="ringwrap">${ring(t.kcal, budget)}<div class="ringtxt"><b>${r0(Math.abs(left))}</b><small>${left >= 0 ? 'kcal restantes' : 'kcal en trop'}</small></div></div>
-        <div class="stat"><b>${r0(t.sport)}</b><small>Sport</small></div>
+        <div class="stat"><b>${fmt(t.kcal)}</b><small>Mangé</small></div>
+        <div class="ringwrap">${ring(t.kcal, t.budget)}<div class="ringtxt"><b>${fmt(Math.abs(left))}</b><small>${left >= 0 ? 'restantes' : 'en trop'}</small></div></div>
+        <div class="stat"><b>${fmt(t.sport)}</b><small>Sport</small></div>
       </div>
-      <div class="macros">${bar('Glucides', t.carbs, g.carbs)}${bar('Protéines', t.prot, g.prot)}${bar('Lipides', t.fat, g.fat)}</div>
+      <div class="macros">${macro('Glucides', t.carbs, g.carbs, 'c')}${macro('Protéines', t.prot, g.prot, 'p')}${macro('Lipides', t.fat, g.fat, 'f')}</div>
     </section>
+    <h2 class="section">Repas</h2>
     ${MEALS.map((m) => mealCard(m, d.meals[m.id])).join('')}
+    <h2 class="section">Activité</h2>
     <section class="card meal">
-      <div class="mealhead"><span class="mi">🏃</span><div><b>Sport</b><small>${r0(t.sport)} kcal dépensées</small></div><button class="add" data-sport aria-label="Ajouter du sport">+</button></div>
-      ${d.sport.map((s) => `<button class="entry" data-sid="${s.id}"><span>${esc(s.name)}<small>${s.min ? s.min + ' min' : 'saisie manuelle'}</small></span><b>${r0(s.kcal)} kcal</b></button>`).join('')}
+      <div class="mealhead"><span class="mi">${icon('sport')}</span><div><b>Sport</b><small>${fmt(t.sport)} kcal${S.profile.addSport ? '' : ' · déjà dans ton maintien'}</small></div><button class="add" data-sport aria-label="Ajouter du sport">${icon('plus')}</button></div>
+      ${d.sport.map((s) => `<button class="entry" data-sid="${s.id}"><span>${esc(s.name)}<small>${s.min ? s.min + ' min' : 'saisie manuelle'}</small></span><b>${fmt(s.kcal)} kcal</b></button>`).join('')}
     </section>
-    <p class="foot muted">Objectif ${g.kcal} kcal + sport ${r0(t.sport)} kcal = budget ${r0(budget)} kcal</p>`;
+    <p class="foot">Objectif ${fmt(g.kcal)}${S.profile.addSport ? ` + sport ${fmt(t.sport)}` : ''} = budget ${fmt(t.budget)} kcal</p>`;
   $('#prev').onclick = () => { curDate = shiftDate(curDate, -1); render(); };
   $('#next').onclick = () => { curDate = shiftDate(curDate, 1); render(); };
-  $('#today').onclick = () => { curDate = today(); render(); };
-  $('#app').querySelectorAll('[data-meal]').forEach((b) => b.onclick = () => openFoodSearch(b.dataset.meal));
-  $('#app').querySelectorAll('[data-eid]').forEach((b) => b.onclick = () => {
+  $$('[data-day]').forEach((b) => b.onclick = () => { curDate = b.dataset.day; render(); });
+  $$('[data-meal]').forEach((b) => b.onclick = () => openFoodSearch(b.dataset.meal));
+  $$('[data-eid]').forEach((b) => b.onclick = () => {
     const [meal, id] = b.dataset.eid.split('|');
     const e = day(curDate).meals[meal].find((x) => x.id === id);
     if (e) openPortion(e.food, meal, e);
   });
-  $('#app').querySelector('[data-sport]').onclick = () => openSport();
-  $('#app').querySelectorAll('[data-sid]').forEach((b) => b.onclick = () => openSport(d.sport.find((s) => s.id === b.dataset.sid)));
+  $('[data-sport]').onclick = () => openSport();
+  $$('[data-sid]').forEach((b) => b.onclick = () => openSport(d.sport.find((s) => s.id === b.dataset.sid)));
 }
 
 function mealCard(m, list) {
   const s = sumEntries(list);
   return `<section class="card meal">
-    <div class="mealhead"><span class="mi">${m.icon}</span><div><b>${m.name}</b><small>${r0(s.kcal)} kcal</small></div><button class="add" data-meal="${m.id}" aria-label="Ajouter à ${m.name}">+</button></div>
-    ${list.map((e) => `<button class="entry" data-eid="${m.id}|${e.id}"><span>${esc(e.food.name)}<small>${esc(e.food.brand ? e.food.brand + ' · ' : '')}${r0(e.grams)} g</small></span><b>${r0(entryValues(e).kcal)} kcal</b></button>`).join('')}
+    <div class="mealhead"><span class="mi">${icon(m.icon)}</span><div><b>${m.name}</b><small>${fmt(s.kcal)} kcal</small></div><button class="add" data-meal="${m.id}" aria-label="Ajouter à ${m.name}">${icon('plus')}</button></div>
+    ${list.map((e) => `<button class="entry" data-eid="${m.id}|${e.id}"><span>${esc(e.food.name)}<small>${esc(e.food.brand ? e.food.brand + ' · ' : '')}${r0(e.grams)} g</small></span><b>${fmt(entryValues(e).kcal)} kcal</b></button>`).join('')}
   </section>`;
 }
 
 /* ============ Feuille (bottom sheet) ============ */
-function openSheet(html, onClose) {
+function openSheet(title, html, onClose) {
   const sh = $('#sheet');
-  sh.innerHTML = `<div class="grab"></div>${html}`;
+  sh.innerHTML = `<div class="grab"></div><div class="sheethead"><b>${title}</b><button class="close" data-close aria-label="Fermer">${icon('close')}</button></div>${html}`;
   sh.hidden = false; $('#sheet-backdrop').hidden = false;
   document.body.classList.add('noscroll');
   openSheet.onClose = onClose;
+  sh.querySelector('[data-close]').onclick = closeSheet;
   return sh;
 }
 function closeSheet() {
@@ -248,27 +347,25 @@ let searchMeal = 'breakfast';
 function openFoodSearch(meal) {
   searchMeal = meal;
   const m = MEALS.find((x) => x.id === meal);
-  const sh = openSheet(`
-    <div class="sheethead"><b>${m.icon} ${m.name}</b><button class="icon" data-close>✕</button></div>
+  openSheet(m.name, `
     <form id="sform" class="searchbar">
-      <input id="sq" type="search" placeholder="Rechercher un aliment ou une marque" autocomplete="off" enterkeyhint="search">
-      <button class="btn small">OK</button>
+      <label class="sfield">${icon('search')}<input id="sq" type="search" placeholder="Aliment ou marque" autocomplete="off" enterkeyhint="search"></label>
+      <button class="btn small">Chercher</button>
     </form>
     <div class="actions">
-      <button class="btn ghost" id="scan">📷 Scanner un code-barres</button>
-      <button class="btn ghost" id="create">✏️ Créer un aliment</button>
+      <button class="tile" id="scan">${icon('scan')}<span>Scanner</span></button>
+      <button class="tile" id="create">${icon('edit')}<span>Créer un aliment</span></button>
     </div>
     <div id="sres"></div>`);
-  sh.querySelector('[data-close]').onclick = closeSheet;
   $('#scan').onclick = () => openScanner();
   $('#create').onclick = () => openCreateFood({});
-  $('#sform').onsubmit = (e) => { e.preventDefault(); doSearch($('#sq').value.trim()); };
+  $('#sform').onsubmit = (e) => { e.preventDefault(); $('#sq').blur(); doSearch($('#sq').value.trim()); };
   $('#sq').oninput = () => showLocal($('#sq').value.trim());
   showLocal('');
 }
 
 function foodRow(f) {
-  return `<button class="entry" data-fid="${esc(f.id)}"><span>${esc(f.name)}<small>${esc(f.brand || '')}${f.brand ? ' · ' : ''}${r0(f.kcal)} kcal / 100 g</small></span><b>+</b></button>`;
+  return `<button class="entry" data-fid="${esc(f.id)}"><span>${esc(f.name)}<small>${esc(f.brand || '')}${f.brand ? ' · ' : ''}${fmt(f.kcal)} kcal / 100 g</small></span><i class="addmini">${icon('plus')}</i></button>`;
 }
 function bindRows(container, list) {
   container.querySelectorAll('[data-fid]').forEach((b) => b.onclick = () => {
@@ -277,17 +374,16 @@ function bindRows(container, list) {
   });
 }
 function localMatches(q) {
-  const all = Object.values(S.foods);
   if (!q) return S.recents.map((id) => S.foods[id]).filter(Boolean).slice(0, 15);
   const n = q.toLowerCase();
-  return all.filter((f) => (f.name + ' ' + (f.brand || '')).toLowerCase().includes(n)).slice(0, 15);
+  return Object.values(S.foods).filter((f) => (f.name + ' ' + (f.brand || '')).toLowerCase().includes(n)).slice(0, 15);
 }
 function showLocal(q) {
   const list = localMatches(q);
   const box = $('#sres');
   box.innerHTML = list.length
-    ? `<h4>${q ? 'Mes aliments' : 'Récents'}</h4>${list.map(foodRow).join('')}${q ? '<p class="muted">Appuie sur OK pour chercher dans Open Food Facts.</p>' : ''}`
-    : `<p class="muted">${q ? 'Rien dans tes aliments. Appuie sur OK pour chercher dans Open Food Facts.' : 'Tape un aliment puis OK, ou scanne un code-barres.'}</p>`;
+    ? `<p class="label">${q ? 'Mes aliments' : 'Récents'}</p><div class="list">${list.map(foodRow).join('')}</div>${q ? '<p class="note">Touche « Chercher » pour chercher dans Open Food Facts.</p>' : ''}`
+    : `<p class="note center">${q ? 'Rien dans tes aliments. Touche « Chercher » pour chercher dans Open Food Facts.' : 'Tape un aliment, ou scanne un code-barres.'}</p>`;
   bindRows(box, list);
 }
 
@@ -305,7 +401,6 @@ function fromOFF(p) {
     serving: p.serving_quantity ? +p.serving_quantity : null, source: 'Open Food Facts',
   };
 }
-
 async function offSearch(q, host) {
   const url = `https://${host}.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=25&lc=fr&fields=${OFF_FIELDS}`;
   const r = await fetch(url);
@@ -313,26 +408,24 @@ async function offSearch(q, host) {
   const j = await r.json();
   return (j.products || []).map(fromOFF).filter(Boolean);
 }
-
 async function doSearch(q) {
   if (!q) return;
   const box = $('#sres');
   const local = localMatches(q);
-  box.innerHTML = `${local.length ? '<h4>Mes aliments</h4>' + local.map(foodRow).join('') : ''}<h4>Open Food Facts</h4><p class="muted" id="loading">Recherche…</p>`;
+  box.innerHTML = `${local.length ? '<p class="label">Mes aliments</p><div class="list">' + local.map(foodRow).join('') + '</div>' : ''}<p class="label">Open Food Facts</p><div id="offres"><p class="note center"><span class="spinner"></span> Recherche…</p></div>`;
   bindRows(box, local);
   try {
-    let res = await offSearch(q, 'ch');           // d'abord les produits vendus en Suisse
+    let res = await offSearch(q, 'ch'); // d'abord les produits vendus en Suisse
     if (res.length < 5) {
       const more = await offSearch(q, 'world');
       const seen = new Set(res.map((f) => f.id));
       res = res.concat(more.filter((f) => !seen.has(f.id)));
     }
-    if (!$('#sres')) return;
-    const html = res.length ? res.map(foodRow).join('') : '<p class="muted">Aucun résultat. Essaie un autre mot, scanne le code-barres ou crée l\'aliment.</p>';
-    $('#loading').outerHTML = `<div id="offres">${html}</div>`;
-    bindRows($('#offres'), res);
-  } catch (err) {
-    $('#loading') && ($('#loading').textContent = 'Recherche impossible (pas de connexion ?). Tu peux créer l\'aliment à la main.');
+    const out = $('#offres'); if (!out) return;
+    out.innerHTML = res.length ? `<div class="list">${res.map(foodRow).join('')}</div>` : '<p class="note center">Aucun résultat. Essaie un autre mot, scanne le code-barres ou crée l\'aliment.</p>';
+    bindRows(out, res);
+  } catch {
+    const out = $('#offres'); if (out) out.innerHTML = '<p class="note center">Recherche impossible (pas de connexion ?). Tu peux créer l\'aliment à la main.</p>';
   }
 }
 
@@ -341,12 +434,10 @@ let reader = null;
 function stopScanner() { try { reader && reader.reset(); } catch {} reader = null; }
 
 function openScanner() {
-  const sh = openSheet(`
-    <div class="sheethead"><b>📷 Scanner</b><button class="icon" data-close>✕</button></div>
-    <div class="scanbox"><video id="vid" playsinline muted></video><div class="scanline"></div></div>
-    <p class="muted center" id="scanmsg">Vise le code-barres du produit.</p>
-    <form id="manual" class="searchbar"><input id="code" inputmode="numeric" placeholder="ou tape le numéro du code-barres"><button class="btn small">OK</button></form>`, stopScanner);
-  sh.querySelector('[data-close]').onclick = closeSheet;
+  openSheet('Scanner', `
+    <div class="scanbox"><video id="vid" playsinline muted></video><div class="frame"></div></div>
+    <p class="note center" id="scanmsg">Place le code-barres dans le cadre.</p>
+    <form id="manual" class="searchbar"><label class="sfield"><input id="code" inputmode="numeric" placeholder="ou tape le numéro du code-barres"></label><button class="btn small">OK</button></form>`, stopScanner);
   $('#manual').onsubmit = (e) => { e.preventDefault(); const c = $('#code').value.replace(/\D/g, ''); if (c) lookupBarcode(c); };
   if (!window.ZXing || !navigator.mediaDevices?.getUserMedia) {
     $('#scanmsg').textContent = 'Caméra indisponible ici. Tape le numéro du code-barres.';
@@ -364,8 +455,7 @@ async function lookupBarcode(code) {
   stopScanner();
   const known = Object.values(S.foods).find((f) => f.code === code);
   if (known) return openPortion(known, searchMeal);
-  const sh = openSheet(`<div class="sheethead"><b>Recherche du produit…</b><button class="icon" data-close>✕</button></div><p class="muted">Code ${esc(code)}</p>`);
-  sh.querySelector('[data-close]').onclick = closeSheet;
+  openSheet('Recherche…', `<p class="note center"><span class="spinner"></span> Code ${esc(code)}</p>`);
   try {
     const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${OFF_FIELDS}`);
     const j = await r.json();
@@ -382,24 +472,27 @@ async function lookupBarcode(code) {
 /* ============ Créer un aliment ============ */
 function openCreateFood(pre) {
   const f = pre || {};
-  const sh = openSheet(`
-    <div class="sheethead"><b>✏️ ${f.id ? 'Modifier' : 'Nouvel'} aliment</b><button class="icon" data-close>✕</button></div>
-    <p class="muted">Recopie le tableau nutritionnel de l'étiquette (valeurs pour 100 g ou 100 ml).</p>
-    <form id="cf" class="form">
-      <label>Nom<input name="name" required value="${esc(f.name)}" placeholder="ex. Yogourt nature"></label>
-      <label>Marque<input name="brand" value="${esc(f.brand)}" placeholder="facultatif"></label>
-      <div class="grid2">
-        <label>Énergie (kcal)<input name="kcal" inputmode="decimal" required value="${f.kcal ?? ''}"></label>
-        <label>Protéines (g)<input name="prot" inputmode="decimal" value="${f.prot ?? ''}"></label>
-        <label>Glucides (g)<input name="carbs" inputmode="decimal" value="${f.carbs ?? ''}"></label>
-        <label>Lipides (g)<input name="fat" inputmode="decimal" value="${f.fat ?? ''}"></label>
+  openSheet(f.id ? 'Modifier l\'aliment' : 'Nouvel aliment', `
+    <p class="note">Recopie le tableau nutritionnel de l'étiquette, valeurs pour 100 g (ou 100 ml).</p>
+    <form id="cf">
+      <div class="list form">
+        <label class="field"><span>Nom</span><input name="name" required value="${esc(f.name)}" placeholder="Yogourt nature"></label>
+        <label class="field"><span>Marque</span><input name="brand" value="${esc(f.brand)}" placeholder="Facultatif"></label>
       </div>
-      <p class="muted small">Si l'étiquette n'indique que des kJ : kcal = kJ ÷ 4,184.</p>
-      <label>Portion habituelle (g)<input name="serving" inputmode="decimal" value="${f.serving ?? ''}" placeholder="facultatif, ex. 150"></label>
-      <label>Code-barres<input name="code" inputmode="numeric" value="${esc(f.code)}" placeholder="facultatif"></label>
+      <p class="label">Pour 100 g</p>
+      <div class="list form">
+        <label class="field"><span>Énergie</span><input name="kcal" inputmode="decimal" required value="${f.kcal ?? ''}" placeholder="0"><em>kcal</em></label>
+        <label class="field"><span>Protéines</span><input name="prot" inputmode="decimal" value="${f.prot ?? ''}" placeholder="0"><em>g</em></label>
+        <label class="field"><span>Glucides</span><input name="carbs" inputmode="decimal" value="${f.carbs ?? ''}" placeholder="0"><em>g</em></label>
+        <label class="field"><span>Lipides</span><input name="fat" inputmode="decimal" value="${f.fat ?? ''}" placeholder="0"><em>g</em></label>
+      </div>
+      <p class="note">Si l'étiquette n'indique que des kJ : kcal = kJ ÷ 4,184.</p>
+      <div class="list form">
+        <label class="field"><span>Portion</span><input name="serving" inputmode="decimal" value="${f.serving ?? ''}" placeholder="Facultatif"><em>g</em></label>
+        <label class="field"><span>Code-barres</span><input name="code" inputmode="numeric" value="${esc(f.code)}" placeholder="Facultatif"></label>
+      </div>
       <button class="btn wide">Enregistrer</button>
     </form>`);
-  sh.querySelector('[data-close]').onclick = closeSheet;
   $('#cf').onsubmit = (e) => {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
@@ -417,29 +510,30 @@ function openCreateFood(pre) {
 function openPortion(food, meal, entry) {
   let grams = entry ? entry.grams : food.serving || 100;
   let mealSel = meal;
-  const sh = openSheet(`
-    <div class="sheethead"><b>${esc(food.name)}</b><button class="icon" data-close>✕</button></div>
-    <p class="muted">${esc(food.brand || '')}${food.brand ? ' · ' : ''}${r0(food.kcal)} kcal / 100 g · source : ${esc(food.source || '')}</p>
-    <div class="portion">
-      <div class="bigkcal" id="pk"></div>
-      <div class="pm" id="pm"></div>
-      <label>Quantité (g)<input id="pg" inputmode="decimal" value="${r1(grams)}"></label>
-      <div class="chips">${[50, 100, 150, 200, 250].map((g) => `<button class="chip" data-g="${g}">${g} g</button>`).join('')}${food.serving ? `<button class="chip" data-g="${food.serving}">1 portion (${r0(food.serving)} g)</button>` : ''}</div>
-      <label>Repas<select id="pmeal">${MEALS.map((m) => `<option value="${m.id}" ${m.id === meal ? 'selected' : ''}>${m.name}</option>`).join('')}</select></label>
-      <button class="btn wide" id="padd">${entry ? 'Mettre à jour' : 'Ajouter au journal'}</button>
-      ${entry ? '<button class="btn danger wide" id="pdel">Supprimer</button>' : ''}
-      ${food.id.startsWith('me:') ? '<button class="btn ghost wide" id="pedit">Modifier l\'aliment</button>' : ''}
-    </div>`);
-  sh.querySelector('[data-close]').onclick = closeSheet;
+  const sh = openSheet(esc(food.name), `
+    <p class="note">${esc(food.brand || '')}${food.brand ? ' · ' : ''}${fmt(food.kcal)} kcal / 100 g · ${esc(food.source || '')}</p>
+    <div class="hero small"><b id="pk"></b><span>kcal</span></div>
+    <div class="pm" id="pm"></div>
+    <div class="list form">
+      <label class="field"><span>Quantité</span><input id="pg" inputmode="decimal" value="${r1(grams)}"><em>g</em></label>
+    </div>
+    <div class="chips">${[50, 100, 150, 200, 250].map((g) => `<button class="chip" data-g="${g}">${g} g</button>`).join('')}${food.serving ? `<button class="chip" data-g="${food.serving}">1 portion · ${r0(food.serving)} g</button>` : ''}</div>
+    <p class="label">Repas</p>
+    ${segmented('seg-meal', MEALS.map((m) => [m.id, m.name.replace('Petit-déjeuner', 'Matin').replace('Collations', 'Collation')]), meal)}
+    <button class="btn wide" id="padd">${entry ? 'Mettre à jour' : 'Ajouter au journal'}</button>
+    ${entry ? '<button class="btn plain danger wide" id="pdel">Supprimer</button>' : ''}
+    ${food.id.startsWith('me:') ? '<button class="btn plain wide" id="pedit">Modifier l\'aliment</button>' : ''}`);
   const upd = () => {
     const k = grams / 100;
-    $('#pk').innerHTML = `${r0(food.kcal * k)}<span>kcal</span>`;
-    $('#pm').innerHTML = `<span>P ${r1(food.prot * k)} g</span><span>G ${r1(food.carbs * k)} g</span><span>L ${r1(food.fat * k)} g</span>`;
+    $('#pk').textContent = fmt(food.kcal * k);
+    $('#pm').innerHTML = `<span><i class="dot p"></i>Prot. ${r1(food.prot * k)} g</span><span><i class="dot c"></i>Gluc. ${r1(food.carbs * k)} g</span><span><i class="dot f"></i>Lip. ${r1(food.fat * k)} g</span>`;
   };
   upd();
   $('#pg').oninput = () => { grams = num($('#pg').value); upd(); };
   sh.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => { grams = +b.dataset.g; $('#pg').value = r1(grams); upd(); });
-  $('#pmeal').onchange = () => (mealSel = $('#pmeal').value);
+  sh.querySelectorAll('#seg-meal button').forEach((b) => b.onclick = () => {
+    mealSel = b.dataset.v; sh.querySelectorAll('#seg-meal button').forEach((x) => x.classList.toggle('on', x === b));
+  });
   $('#padd').onclick = () => {
     if (grams <= 0) return toast('Indique une quantité');
     S.foods[food.id] = food;
@@ -447,7 +541,7 @@ function openPortion(food, meal, entry) {
     const d = day(curDate);
     if (entry) d.meals[meal] = d.meals[meal].filter((x) => x.id !== entry.id);
     d.meals[mealSel].push({ id: entry ? entry.id : uid(), food, grams });
-    save(); closeSheet(); render(); toast(entry ? 'Mis à jour' : 'Ajouté ✓');
+    save(); closeSheet(); render(); toast(entry ? 'Mis à jour' : 'Ajouté');
   };
   $('#pdel') && ($('#pdel').onclick = () => {
     const d = day(curDate); d.meals[meal] = d.meals[meal].filter((x) => x.id !== entry.id);
@@ -459,25 +553,25 @@ function openPortion(food, meal, entry) {
 /* ============ Sport ============ */
 function openSport(existing) {
   const kg = currentWeight();
-  let act = existing ? ACTIVITIES.find((a) => a.id === existing.act) : ACTIVITIES[0];
-  let manual = existing && !existing.act;
-  const sh = openSheet(`
-    <div class="sheethead"><b>🏃 ${existing ? 'Modifier la séance' : 'Ajouter du sport'}</b><button class="icon" data-close>✕</button></div>
-    <div class="choices row"><button class="choice ${manual ? '' : 'sel'}" id="m-list">Depuis la liste</button><button class="choice ${manual ? 'sel' : ''}" id="m-man">Chiffre de ma montre</button></div>
-    <form id="spf" class="form">
+  let act = existing?.act ? ACTIVITIES.find((a) => a.id === existing.act) : ACTIVITIES[0];
+  let manual = !!(existing && !existing.act);
+  const sh = openSheet(existing ? 'Modifier la séance' : 'Ajouter du sport', `
+    ${segmented('seg-mode', [['list', 'Depuis la liste'], ['man', 'Chiffre de ma montre']], manual ? 'man' : 'list')}
+    <form id="spf">
       <div id="sp-list" ${manual ? 'hidden' : ''}>
-        <label>Activité<select id="sact">${ACTIVITIES.map((a) => `<option value="${a.id}" ${act && a.id === act.id ? 'selected' : ''}>${a.name}</option>`).join('')}</select></label>
-        <label>Durée (min)<input id="smin" inputmode="numeric" value="${existing?.min || 45}"></label>
-        <p class="muted small" id="sinfo"></p>
+        <div class="list form">
+          <label class="field stack"><span>Activité</span><select id="sact">${ACTIVITIES.map((a) => `<option value="${a.id}" ${act && a.id === act.id ? 'selected' : ''}>${a.name}</option>`).join('')}</select></label>
+          <label class="field"><span>Durée</span><input id="smin" inputmode="numeric" value="${existing?.min || 45}"><em>min</em></label>
+        </div>
+        <p class="note" id="sinfo"></p>
       </div>
       <div id="sp-man" ${manual ? '' : 'hidden'}>
-        <label>Nom<input id="sname" value="${esc(manual ? existing.name : '')}" placeholder="ex. Foot avec des amis"></label>
+        <div class="list form"><label class="field"><span>Nom</span><input id="sname" value="${esc(manual ? existing.name : '')}" placeholder="Foot entre amis"></label></div>
       </div>
-      <label>Calories dépensées (kcal)<input id="skcal" inputmode="numeric" value="${existing ? r0(existing.kcal) : ''}"></label>
+      <div class="list form"><label class="field"><span>Dépense</span><input id="skcal" inputmode="numeric" value="${existing ? r0(existing.kcal) : ''}"><em>kcal</em></label></div>
       <button class="btn wide">${existing ? 'Mettre à jour' : 'Ajouter'}</button>
-      ${existing ? '<button type="button" class="btn danger wide" id="sdel">Supprimer</button>' : ''}
+      ${existing ? '<button type="button" class="btn plain danger wide" id="sdel">Supprimer</button>' : ''}
     </form>`);
-  sh.querySelector('[data-close]').onclick = closeSheet;
   let kcalTouched = !!existing;
   const calc = () => {
     act = ACTIVITIES.find((a) => a.id === $('#sact').value);
@@ -490,8 +584,12 @@ function openSport(existing) {
   $('#sact').onchange = () => { kcalTouched = false; calc(); };
   $('#smin').oninput = () => { kcalTouched = false; calc(); };
   $('#skcal').oninput = () => (kcalTouched = true);
-  $('#m-list').onclick = () => { manual = false; $('#m-list').classList.add('sel'); $('#m-man').classList.remove('sel'); $('#sp-list').hidden = false; $('#sp-man').hidden = true; kcalTouched = false; calc(); };
-  $('#m-man').onclick = () => { manual = true; $('#m-man').classList.add('sel'); $('#m-list').classList.remove('sel'); $('#sp-list').hidden = true; $('#sp-man').hidden = false; };
+  sh.querySelectorAll('#seg-mode button').forEach((b) => b.onclick = () => {
+    manual = b.dataset.v === 'man';
+    sh.querySelectorAll('#seg-mode button').forEach((x) => x.classList.toggle('on', x === b));
+    $('#sp-list').hidden = manual; $('#sp-man').hidden = !manual;
+    if (!manual) { kcalTouched = false; calc(); }
+  });
   $('#spf').onsubmit = (e) => {
     e.preventDefault();
     const kcal = num($('#skcal').value);
@@ -501,64 +599,105 @@ function openSport(existing) {
       ? { id: existing?.id || uid(), act: null, name: $('#sname').value.trim() || 'Sport', min: null, kcal }
       : { id: existing?.id || uid(), act: act.id, name: act.name, min: num($('#smin').value), kcal };
     d.sport = d.sport.filter((s) => s.id !== item.id).concat(item);
-    save(); closeSheet(); render(); toast('Séance enregistrée 💪');
+    save(); closeSheet(); render(); toast('Séance enregistrée');
   };
   $('#sdel') && ($('#sdel').onclick = () => { const d = day(curDate); d.sport = d.sport.filter((s) => s.id !== existing.id); save(); closeSheet(); render(); });
 }
 
-/* ============ Résumé (version simple, sera enrichie) ============ */
+/* ============ Résumé ============ */
 function renderResume() {
   const g = targets();
   const days = [...Array(7)].map((_, i) => shiftDate(today(), i - 6));
   const vals = days.map((k) => ({ k, ...dayTotals(k) }));
-  const max = Math.max(g.kcal * 1.2, ...vals.map((v) => v.kcal));
+  const max = Math.max(g.kcal * 1.25, ...vals.map((v) => v.kcal));
   const logged = vals.filter((v) => v.kcal > 0);
   const avg = logged.length ? r0(logged.reduce((a, v) => a + v.kcal, 0) / logged.length) : 0;
-  const sessions = vals.reduce((a, v) => a + day(v.k).sport.length, 0);
-  const streak = (() => { let n = 0, k = today(); if (!dayTotals(k).kcal) k = shiftDate(k, -1); while (dayTotals(k).kcal > 0) { n++; k = shiftDate(k, -1); } return n; })();
+  const sessions = vals.reduce((a, v) => a + peekDay(v.k).sport.length, 0);
+  let streak = 0; { let k = today(); if (!dayTotals(k).kcal) k = shiftDate(k, -1); while (dayTotals(k).kcal > 0) { streak++; k = shiftDate(k, -1); } }
   $('#app').innerHTML = `
-    <h1 class="ptitle">Résumé</h1>
+    <header class="largetitle"><div><small>7 derniers jours</small><h1>Résumé</h1></div></header>
     <section class="card">
-      <h3>7 derniers jours</h3>
-      <div class="bars">${vals.map((v) => `<div class="bcol"><div class="btrack"><i style="height:${(v.kcal / max) * 100}%" class="${v.kcal > g.kcal + v.sport ? 'over' : ''}"></i><em style="bottom:${(g.kcal / max) * 100}%"></em></div><small>${parseKey(v.k).toLocaleDateString('fr-CH', { weekday: 'narrow' })}</small></div>`).join('')}</div>
-      <p class="muted small">Trait : ton objectif (${g.kcal} kcal)</p>
+      <p class="label in">Calories</p>
+      <div class="bars">${vals.map((v) => `<div class="bcol ${v.k === today() ? 'tod' : ''}"><div class="btrack"><i style="height:${(v.kcal / max) * 100}%" class="${v.kcal > v.budget ? 'over' : ''}"></i><em style="bottom:${(g.kcal / max) * 100}%"></em></div><small>${parseKey(v.k).toLocaleDateString('fr-CH', { weekday: 'narrow' })}</small></div>`).join('')}</div>
+      <p class="note">Ligne pointillée : ton objectif (${fmt(g.kcal)} kcal)</p>
     </section>
-    <section class="card kpis">
-      <div><b>${avg}</b><small>kcal / jour en moyenne (jours notés)</small></div>
-      <div><b>${sessions}</b><small>séances de sport sur 7 jours (but : 2-3/sem.)</small></div>
-      <div><b>${streak}</b><small>jours notés d'affilée (défi : 14)</small></div>
-    </section>
-    <p class="muted center">Graphiques du poids et du mois : prochaine étape.</p>`;
+    <div class="kpis">
+      <section class="card kpi"><b>${fmt(avg)}</b><small>kcal / jour<br>en moyenne</small></section>
+      <section class="card kpi"><b>${sessions}<span>/3</span></b><small>séances<br>sur 7 jours</small></section>
+      <section class="card kpi wide"><b>${streak}<span>/14</span></b><small>jours notés d'affilée · défi des 14 jours</small><div class="mbar"><i class="p" style="width:${Math.min(streak / 14, 1) * 100}%"></i></div></section>
+    </div>
+    <p class="note center">Graphique du poids et vue mensuelle : prochaine étape.</p>`;
 }
 
 /* ============ Profil ============ */
 function renderProfil() {
-  const p = S.profile, g = targets();
+  const p = S.profile, t = targets();
   const w = [...S.weights].sort((a, b) => b.date.localeCompare(a.date));
+  const goal = GOALS.find((x) => x.id === p.goal);
   $('#app').innerHTML = `
-    <h1 class="ptitle">Profil</h1>
-    <section class="card">
-      <h3>Objectif du jour</h3>
-      <p><b>${g.kcal} kcal</b> · P ${g.prot} g · G ${g.carbs} g · L ${g.fat} g</p>
-      <p class="muted small">Calculé : ${p.kcal} kcal (${GOALS.find((x) => x.id === p.goal).name.toLowerCase()}).</p>
-      <form id="kf" class="searchbar"><input id="kover" inputmode="numeric" placeholder="Fixer mon objectif à la main (kcal)" value="${p.kcalOverride || ''}"><button class="btn small">OK</button></form>
-      <button class="btn ghost wide" id="redo">Refaire le questionnaire</button>
+    <header class="largetitle"><div><small>${esc(goal.name)}</small><h1>Profil</h1></div></header>
+    <section class="card plan">
+      <div class="hero small"><b>${fmt(t.kcal)}</b><span>kcal par jour</span></div>
+      <div class="pm"><span><i class="dot p"></i>Prot. ${t.prot} g</span><span><i class="dot c"></i>Gluc. ${t.carbs} g</span><span><i class="dot f"></i>Lip. ${t.fat} g</span></div>
     </section>
-    <section class="card">
-      <h3>Poids</h3>
-      <form id="wf" class="searchbar"><input id="wkg" inputmode="decimal" placeholder="Poids du jour (kg)"><button class="btn small">Noter</button></form>
-      ${w.slice(0, 5).map((x) => `<div class="entry static"><span>${esc(dateLabel(x.date))}</span><b>${r1(x.kg)} kg</b></div>`).join('')}
-    </section>
-    <section class="card">
-      <h3>Sauvegarde</h3>
-      <p class="muted small">Tes données sont uniquement sur ce téléphone. Exporte une sauvegarde chaque semaine (dans Fichiers ou iCloud Drive).</p>
-      <button class="btn wide" id="exp">⬇️ Exporter une sauvegarde</button>
-      <label class="btn ghost wide filebtn">⬆️ Restaurer une sauvegarde<input type="file" id="imp" accept="application/json,.json" hidden></label>
-      <p class="muted small">Dernière sauvegarde : ${S.lastBackup ? esc(dateLabel(S.lastBackup)) : 'jamais'}</p>
-    </section>
-    <p class="muted small center">Données aliments : Open Food Facts (licence ODbL). Dépense sportive : Compendium of Physical Activities.</p>`;
-  $('#kf').onsubmit = (e) => { e.preventDefault(); const v = num($('#kover').value); p.kcalOverride = v >= 1000 ? r0(v) : null; save(); render(); toast(v >= 1000 ? 'Objectif mis à jour' : 'Objectif calculé rétabli'); };
-  $('#redo').onclick = () => { ob = { step: 0, sex: p.sex, age: p.age, height: p.height, weight: currentWeight(), activity: p.activity, goal: p.goal }; S.profile = null; render(); };
+    <p class="label">Mon objectif</p>
+    <form id="pf">
+      <div class="list form">
+        <label class="field stack"><span>Objectif</span><select name="goal">${GOALS.map((g) => `<option value="${g.id}" ${g.id === p.goal ? 'selected' : ''}>${g.name}</option>`).join('')}</select></label>
+      </div>
+      <p class="label">Maintien</p>
+      ${segmented('seg-pmaint', [['calc', 'Calculé'], ['manual', 'Manuel']], p.maintMode)}
+      <div class="list form">
+        <label class="field" id="f-manual" ${p.maintMode === 'manual' ? '' : 'hidden'}><span>Maintien</span><input name="maintManual" inputmode="numeric" value="${p.maintMode === 'manual' ? r0(p.maintManual) : t.maint}"><em>kcal</em></label>
+        <label class="field stack" id="f-act" ${p.maintMode === 'manual' ? 'hidden' : ''}><span>Activité</span><select name="activity">${ACTIVITY_LEVELS.map((a) => `<option value="${a.v}" ${a.v === p.activity ? 'selected' : ''}>${a.name}</option>`).join('')}</select></label>
+        <label class="field toggle"><span>Ajouter le sport du journal au budget</span><input type="checkbox" name="addSport" ${p.addSport ? 'checked' : ''}><i class="sw"></i></label>
+      </div>
+      <p class="note" id="maintnote">${p.maintMode === 'manual' ? 'Désactive « Ajouter le sport » si ton maintien inclut déjà tes séances.' : `Calculé : ${fmt(t.bmr)} kcal (métabolisme de base) × ${p.activity} = ${fmt(t.maint)} kcal.`}</p>
+      <p class="label">Écart et protéines</p>
+      <div class="list form">
+        <label class="field"><span id="dlabel">${deltaLabel(p.goal)} / jour</span><input name="delta" inputmode="numeric" value="${Math.abs(r0(p.delta))}"><em>kcal</em></label>
+        <label class="field"><span>Protéines</span><input name="protPerKg" inputmode="decimal" value="${p.protPerKg}"><em>g/kg</em></label>
+      </div>
+      <p class="note">Maintien ${fmt(t.maint)} ${p.delta <= 0 ? '−' : '+'} ${fmt(Math.abs(p.delta))} = ${fmt(t.kcal)} kcal. Protéines : ${p.protPerKg} g × ${r1(currentWeight())} kg = ${t.prot} g (repère ISSN : 1,4-2,0 g/kg).</p>
+      ${belowBmrWarning(t)}
+      <button class="btn wide">Enregistrer</button>
+    </form>
+    <p class="label">Poids</p>
+    <form id="wf" class="list form">
+      <label class="field"><span>Aujourd'hui</span><input id="wkg" inputmode="decimal" placeholder="${r1(currentWeight())}"><em>kg</em><button class="inline">Noter</button></label>
+      ${w.slice(0, 5).map((x) => `<div class="row"><span>${esc(dateSub(x.date))}</span><b>${r1(x.kg)} kg</b></div>`).join('')}
+    </form>
+    <p class="label">Sauvegarde</p>
+    <div class="list">
+      <button class="row link" id="exp"><span>Exporter une sauvegarde</span>${icon('chev')}</button>
+      <label class="row link"><span>Restaurer une sauvegarde</span>${icon('chev')}<input type="file" id="imp" accept="application/json,.json" hidden></label>
+    </div>
+    <p class="note">Tes données sont uniquement sur ce téléphone. Dernière sauvegarde : ${S.lastBackup ? esc(dateSub(S.lastBackup)) : 'jamais'}.</p>
+    <div class="list"><button class="row link" id="redo"><span>Refaire le questionnaire</span>${icon('chev')}</button></div>
+    <p class="note center">Aliments : Open Food Facts (ODbL) · Sport : Compendium of Physical Activities · Protéines : ISSN 2017</p>`;
+
+  const pf = $('#pf');
+  let mode = p.maintMode;
+  pf.querySelectorAll('#seg-pmaint button').forEach((b) => b.onclick = () => {
+    mode = b.dataset.v;
+    pf.querySelectorAll('#seg-pmaint button').forEach((x) => x.classList.toggle('on', x === b));
+    $('#f-manual').hidden = mode !== 'manual'; $('#f-act').hidden = mode === 'manual';
+  });
+  pf.goal.onchange = () => { $('#dlabel').textContent = deltaLabel(pf.goal.value) + ' / jour'; };
+  pf.onsubmit = (e) => {
+    e.preventDefault();
+    const goalId = pf.goal.value;
+    const maintManual = num(pf.maintManual.value);
+    if (mode === 'manual' && (maintManual < 1000 || maintManual > 6000)) return toast('Maintien entre 1000 et 6000 kcal');
+    const prot = num(pf.protPerKg.value);
+    if (prot < 0.8 || prot > 3.5) return toast('Protéines entre 0,8 et 3,5 g/kg');
+    const dAbs = Math.abs(num(pf.delta.value));
+    Object.assign(p, {
+      goal: goalId, maintMode: mode, maintManual: mode === 'manual' ? maintManual : p.maintManual, activity: +pf.activity.value,
+      addSport: pf.addSport.checked, delta: goalId === 'maintain' ? 0 : goalId === 'gain' ? dAbs : -dAbs, protPerKg: prot,
+    });
+    save(); render(); toast('Objectif enregistré');
+  };
   $('#wf').onsubmit = (e) => {
     e.preventDefault(); const kg = num($('#wkg').value); if (kg < 30 || kg > 300) return toast('Poids invalide');
     S.weights = S.weights.filter((x) => x.date !== today()).concat({ date: today(), kg }); save(); render(); toast('Poids noté');
@@ -575,8 +714,13 @@ function renderProfil() {
       const data = JSON.parse(await file.text());
       if (!data.profile || !data.diary) throw new Error();
       if (!confirm('Remplacer les données actuelles par cette sauvegarde ?')) return;
-      S = Object.assign(blank(), data); save(); render(); toast('Sauvegarde restaurée');
+      S = Object.assign(blank(), data); S.profile = migrate(S.profile); save(); render(); toast('Sauvegarde restaurée');
     } catch { toast('Fichier de sauvegarde invalide'); }
+  };
+  $('#redo').onclick = () => {
+    if (!confirm('Refaire le questionnaire ? Ton journal est conservé.')) return;
+    ob = Object.assign(freshOb(), { goal: p.goal, sex: p.sex, age: p.age, height: p.height, weight: currentWeight(), activity: p.activity, maintMode: p.maintMode, maintManual: p.maintManual || '', sportIncluded: !p.addSport, deficit: Math.abs(p.delta) });
+    S.profile = null; render();
   };
 }
 

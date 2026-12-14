@@ -300,7 +300,7 @@ function renderJournal() {
     <h2 class="section">Activité</h2>
     <section class="card meal">
       <div class="mealhead"><span class="mi">${icon('sport')}</span><div><b>Sport</b><small>${fmt(t.sport)} kcal${S.profile.addSport ? '' : ' · déjà dans ton maintien'}</small></div><button class="add" data-sport aria-label="Ajouter du sport">${icon('plus')}</button></div>
-      ${d.sport.map((s) => `<button class="entry" data-sid="${s.id}"><span>${esc(s.name)}<small>${s.min ? s.min + ' min' : 'saisie manuelle'}</small></span><b>${fmt(s.kcal)} kcal</b></button>`).join('')}
+      ${d.sport.map((s) => `<button class="entry" data-sid="${s.id}"><span>${esc(s.name)}<small>${s.steps ? fmt(s.steps) + ' pas · ~' + s.min + ' min' : s.min ? s.min + ' min' : 'saisie manuelle'}</small></span><b>${fmt(s.kcal)} kcal</b></button>`).join('')}
     </section>
     <p class="foot">Objectif ${fmt(g.kcal)}${S.profile.addSport ? ` + sport ${fmt(t.sport)}` : ''} = budget ${fmt(t.budget)} kcal</p>`;
   $('#prev').onclick = () => { curDate = shiftDate(curDate, -1); render(); };
@@ -551,22 +551,35 @@ function openPortion(food, meal, entry) {
 }
 
 /* ============ Sport ============ */
+// Dépense NETTE = (MET − 1) × kg × h : le « 1 MET » de repos est déjà compté dans le maintien.
+// Pas : ~100 pas/min ≈ marche d'intensité modérée (3 MET) — Tudor-Locke et al., BJSM 2018.
+const STEP_CADENCE = 100, STEP_MET = 3.0;
+const netKcal = (met, kg, min) => r0(Math.max(met - 1, 0) * kg * (min / 60));
+
 function openSport(existing) {
   const kg = currentWeight();
-  let act = existing?.act ? ACTIVITIES.find((a) => a.id === existing.act) : ACTIVITIES[0];
-  let manual = !!(existing && !existing.act);
+  let act = existing?.act && existing.act !== 'pas' ? ACTIVITIES.find((a) => a.id === existing.act) : ACTIVITIES[0];
+  let mode = !existing ? 'list' : existing.act === 'pas' ? 'steps' : existing.act ? 'list' : 'man';
   const sh = openSheet(existing ? 'Modifier la séance' : 'Ajouter du sport', `
-    ${segmented('seg-mode', [['list', 'Depuis la liste'], ['man', 'Chiffre de ma montre']], manual ? 'man' : 'list')}
+    ${segmented('seg-mode', [['list', 'Activité'], ['steps', 'Pas'], ['man', 'Ma montre']], mode)}
     <form id="spf">
-      <div id="sp-list" ${manual ? 'hidden' : ''}>
+      <div id="sp-list" ${mode === 'list' ? '' : 'hidden'}>
         <div class="list form">
           <label class="field stack"><span>Activité</span><select id="sact">${ACTIVITIES.map((a) => `<option value="${a.id}" ${act && a.id === act.id ? 'selected' : ''}>${a.name}</option>`).join('')}</select></label>
-          <label class="field"><span>Durée</span><input id="smin" inputmode="numeric" value="${existing?.min || 45}"><em>min</em></label>
+          <label class="field"><span>Durée</span><input id="smin" inputmode="numeric" value="${existing?.act && existing.act !== 'pas' ? existing.min : 45}"><em>min</em></label>
         </div>
         <p class="note" id="sinfo"></p>
       </div>
-      <div id="sp-man" ${manual ? '' : 'hidden'}>
-        <div class="list form"><label class="field"><span>Nom</span><input id="sname" value="${esc(manual ? existing.name : '')}" placeholder="Foot entre amis"></label></div>
+      <div id="sp-steps" ${mode === 'steps' ? '' : 'hidden'}>
+        <div class="list form">
+          <label class="field"><span>Nombre de pas</span><input id="ssteps" inputmode="numeric" value="${existing?.steps || ''}" placeholder="8000"><em>pas</em></label>
+        </div>
+        <p class="note" id="stinfo"></p>
+        <p class="note">Note seulement une marche faite en plus de ton quotidien. Tes pas de tous les jours sont déjà dans ton maintien : les ajouter les compterait deux fois.</p>
+      </div>
+      <div id="sp-man" ${mode === 'man' ? '' : 'hidden'}>
+        <div class="list form"><label class="field"><span>Nom</span><input id="sname" value="${esc(mode === 'man' ? existing.name : '')}" placeholder="Foot entre amis"></label></div>
+        <p class="note">Si ta montre affiche « calories actives », c'est ce chiffre qu'il faut, pas le total.</p>
       </div>
       <div class="list form"><label class="field"><span>Dépense</span><input id="skcal" inputmode="numeric" value="${existing ? r0(existing.kcal) : ''}"><em>kcal</em></label></div>
       <button class="btn wide">${existing ? 'Mettre à jour' : 'Ajouter'}</button>
@@ -574,32 +587,46 @@ function openSport(existing) {
     </form>`);
   let kcalTouched = !!existing;
   const calc = () => {
-    act = ACTIVITIES.find((a) => a.id === $('#sact').value);
-    const min = num($('#smin').value);
-    const est = r0(act.met * kg * (min / 60));
-    $('#sinfo').textContent = `Estimation : ${act.met} MET × ${r1(kg)} kg × ${min} min = ${est} kcal (Compendium ${act.src}). Remplace par le chiffre de ta montre si tu l'as.`;
-    if (!kcalTouched && !manual) $('#skcal').value = est;
+    if (mode === 'list') {
+      act = ACTIVITIES.find((a) => a.id === $('#sact').value);
+      const min = num($('#smin').value);
+      const est = netKcal(act.met, kg, min);
+      $('#sinfo').textContent = `Estimation : (${act.met} − 1) MET × ${r1(kg)} kg × ${min} min = ${est} kcal en plus de ton maintien (Compendium ${act.src}).`;
+      if (!kcalTouched) $('#skcal').value = est;
+    } else if (mode === 'steps') {
+      const steps = num($('#ssteps').value);
+      const min = r0(steps / STEP_CADENCE);
+      const est = netKcal(STEP_MET, kg, min);
+      $('#stinfo').textContent = `≈ ${min} min de marche (${STEP_CADENCE} pas/min) → (${STEP_MET} − 1) MET × ${r1(kg)} kg = ${est} kcal. Repère : Tudor-Locke et al., BJSM 2018.`;
+      if (!kcalTouched) $('#skcal').value = steps ? est : '';
+    }
   };
   calc();
   $('#sact').onchange = () => { kcalTouched = false; calc(); };
   $('#smin').oninput = () => { kcalTouched = false; calc(); };
+  $('#ssteps').oninput = () => { kcalTouched = false; calc(); };
   $('#skcal').oninput = () => (kcalTouched = true);
   sh.querySelectorAll('#seg-mode button').forEach((b) => b.onclick = () => {
-    manual = b.dataset.v === 'man';
+    mode = b.dataset.v;
     sh.querySelectorAll('#seg-mode button').forEach((x) => x.classList.toggle('on', x === b));
-    $('#sp-list').hidden = manual; $('#sp-man').hidden = !manual;
-    if (!manual) { kcalTouched = false; calc(); }
+    $('#sp-list').hidden = mode !== 'list'; $('#sp-steps').hidden = mode !== 'steps'; $('#sp-man').hidden = mode !== 'man';
+    kcalTouched = false; if (mode === 'man') $('#skcal').value = ''; else calc();
   });
   $('#spf').onsubmit = (e) => {
     e.preventDefault();
     const kcal = num($('#skcal').value);
     if (kcal <= 0) return toast('Indique les calories');
+    const id = existing?.id || uid();
+    let item;
+    if (mode === 'man') item = { id, act: null, name: $('#sname').value.trim() || 'Sport', min: null, kcal };
+    else if (mode === 'steps') {
+      const steps = r0(num($('#ssteps').value));
+      if (steps <= 0) return toast('Indique le nombre de pas');
+      item = { id, act: 'pas', name: 'Marche', steps, min: r0(steps / STEP_CADENCE), kcal };
+    } else item = { id, act: act.id, name: act.name, min: num($('#smin').value), kcal };
     const d = day(curDate);
-    const item = manual
-      ? { id: existing?.id || uid(), act: null, name: $('#sname').value.trim() || 'Sport', min: null, kcal }
-      : { id: existing?.id || uid(), act: act.id, name: act.name, min: num($('#smin').value), kcal };
     d.sport = d.sport.filter((s) => s.id !== item.id).concat(item);
-    save(); closeSheet(); render(); toast('Séance enregistrée');
+    save(); closeSheet(); render(); toast('Activité enregistrée');
   };
   $('#sdel') && ($('#sdel').onclick = () => { const d = day(curDate); d.sport = d.sport.filter((s) => s.id !== existing.id); save(); closeSheet(); render(); });
 }

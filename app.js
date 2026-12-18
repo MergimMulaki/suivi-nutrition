@@ -355,10 +355,12 @@ function openFoodSearch(meal) {
     <div class="actions">
       <button class="tile" id="scan">${icon('scan')}<span>Scanner</span></button>
       <button class="tile" id="create">${icon('edit')}<span>Créer un aliment</span></button>
+      <button class="tile span2" id="fromclaude">${icon('spark')}<span>Coller depuis Claude</span></button>
     </div>
     <div id="sres"></div>`);
   $('#scan').onclick = () => openScanner();
   $('#create').onclick = () => openCreateFood({});
+  $('#fromclaude').onclick = () => openPasteClaude(meal);
   $('#sform').onsubmit = (e) => { e.preventDefault(); $('#sq').blur(); doSearch($('#sq').value.trim()); };
   $('#sq').oninput = () => showLocal($('#sq').value.trim());
   showLocal('');
@@ -503,6 +505,68 @@ function openCreateFood(pre) {
     };
     S.foods[food.id] = food; save();
     openPortion(food, searchMeal);
+  };
+}
+
+/* ============ Coller depuis Claude ============ */
+// Une ligne par aliment, valeurs pour la quantité mangée (pas pour 100 g) :
+// Nom | 120 g | 172 kcal | P 15 | G 1 | L 12
+// Les lignes qui ne suivent pas ce format sont ignorées (titre, texte autour).
+function parseClaude(text) {
+  const items = [], bad = [];
+  const n = '(\\d+(?:[.,]\\d+)?)';
+  const re = new RegExp(`^(.+?)\\|\\s*${n}\\s*(?:g|ml)?\\s*\\|\\s*${n}\\s*kcal\\s*\\|\\s*P\\s*${n}\\s*g?\\s*\\|\\s*G\\s*${n}\\s*g?\\s*\\|\\s*L\\s*${n}\\s*g?\\s*\\|?\\s*$`, 'i');
+  text.split(/\r?\n/).forEach((raw) => {
+    const line = raw.replace(/^[\s\-*•`]+|[\s`]+$/g, '');
+    if (!line.includes('|')) return;
+    const m = line.match(re);
+    if (!m) { bad.push(line); return; }
+    const [name, grams, kcal, prot, carbs, fat] = [m[1].trim(), ...m.slice(2).map(num)];
+    if (!name || grams <= 0) { bad.push(line); return; }
+    items.push({ name, grams, kcal, prot, carbs, fat });
+  });
+  return { items, bad };
+}
+
+function openPasteClaude(meal) {
+  let mealSel = meal, parsed = { items: [], bad: [] };
+  const sh = openSheet('Coller depuis Claude', `
+    <p class="note">Colle le bloc que Claude t'a donné. Une ligne par aliment :<br><b>Nom | 120 g | 172 kcal | P 15 | G 1 | L 12</b></p>
+    <button class="btn plain wide" id="cpaste">${icon('copy')}&nbsp;Coller le presse-papiers</button>
+    <div class="list form"><textarea id="ctext" rows="5" placeholder="…ou colle le texte ici"></textarea></div>
+    <div id="cprev"></div>
+    <p class="label">Repas</p>
+    ${segmented('seg-cmeal', MEALS.map((m) => [m.id, m.name.replace('Petit-déjeuner', 'Matin').replace('Collations', 'Collation')]), meal)}
+    <button class="btn wide" id="cadd" disabled>Ajouter au journal</button>`);
+  const upd = () => {
+    parsed = parseClaude($('#ctext').value);
+    const { items, bad } = parsed;
+    const tot = items.reduce((a, x) => ({ kcal: a.kcal + x.kcal, prot: a.prot + x.prot, carbs: a.carbs + x.carbs, fat: a.fat + x.fat }), { kcal: 0, prot: 0, carbs: 0, fat: 0 });
+    $('#cprev').innerHTML = (items.length ? `<div class="list">${items.map((x) => `<div class="entry"><span>${esc(x.name)}<small>${r0(x.grams)} g · P ${r1(x.prot)} · G ${r1(x.carbs)} · L ${r1(x.fat)}</small></span><b>${fmt(x.kcal)} kcal</b></div>`).join('')}</div>
+      <p class="note"><b>Total ${fmt(tot.kcal)} kcal</b> · P ${r0(tot.prot)} g · G ${r0(tot.carbs)} g · L ${r0(tot.fat)} g</p>` : '')
+      + (bad.length ? `<p class="note">${bad.length} ligne${bad.length > 1 ? 's' : ''} non reconnue${bad.length > 1 ? 's' : ''} : ${bad.map(esc).join(' ; ')}</p>` : '');
+    $('#cadd').disabled = !items.length;
+    $('#cadd').textContent = items.length ? `Ajouter ${items.length} aliment${items.length > 1 ? 's' : ''} au journal` : 'Ajouter au journal';
+  };
+  $('#ctext').oninput = upd;
+  $('#cpaste').onclick = async () => {
+    try { $('#ctext').value = await navigator.clipboard.readText(); upd(); if (!parsed.items.length) toast('Aucun aliment reconnu'); }
+    catch { toast('Accès refusé : colle le texte dans la case'); $('#ctext').focus(); }
+  };
+  sh.querySelectorAll('#seg-cmeal button').forEach((b) => b.onclick = () => {
+    mealSel = b.dataset.v; sh.querySelectorAll('#seg-cmeal button').forEach((x) => x.classList.toggle('on', x === b));
+  });
+  $('#cadd').onclick = () => {
+    const { items } = parsed; if (!items.length) return;
+    const d = day(curDate);
+    items.forEach((x) => {
+      const k = 100 / x.grams;
+      const food = { id: 'me:' + uid(), name: x.name, brand: '', code: null, kcal: x.kcal * k, prot: x.prot * k, carbs: x.carbs * k, fat: x.fat * k, serving: x.grams, source: 'Calcul Claude' };
+      S.foods[food.id] = food;
+      S.recents = [food.id, ...S.recents.filter((id) => id !== food.id)].slice(0, 30);
+      d.meals[mealSel].push({ id: uid(), food, grams: x.grams });
+    });
+    save(); closeSheet(); render(); toast(`${items.length} aliment${items.length > 1 ? 's' : ''} ajouté${items.length > 1 ? 's' : ''}`);
   };
 }
 

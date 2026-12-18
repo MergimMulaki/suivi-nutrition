@@ -166,6 +166,8 @@ button, input, select { font: inherit; color: inherit; letter-spacing: inherit; 
 .sfield .ic { color: var(--ink-2); width: 18px; height: 18px; }
 .sfield input { flex: 1; border: 0; background: transparent; padding: 11px 0; font-size: 17px; outline: none; -webkit-appearance: none; min-width: 0; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tile.span2 { grid-column: 1 / -1; }
+.btn:disabled { opacity: .4; }
 .tile { display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: var(--white); border-radius: 14px; padding: 14px 8px; font-weight: 600; font-size: 15px; color: var(--brand); cursor: pointer; box-shadow: var(--shadow); }
 .hero { text-align: center; margin: 22px 0 10px; }
 .hero b { display: block; font-size: 64px; font-weight: 700; letter-spacing: -.04em; line-height: 1; color: var(--brand); font-variant-numeric: tabular-nums; }

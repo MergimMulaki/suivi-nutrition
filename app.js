@@ -87,6 +87,31 @@ function dayTotals(k) {
   return t;
 }
 
+/* ============ Thème clair / sombre ============ */
+// Choix gardé sur l'appareil, hors sauvegarde JSON. Sans choix : réglage du téléphone.
+const THEME_KEY = 'suivi-nutrition-theme';
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+function savedTheme() { try { return localStorage.getItem(THEME_KEY); } catch { return null; } }
+function currentTheme() { return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'; }
+function applyTheme(t) {
+  document.documentElement.dataset.theme = t;
+  const bar = getComputedStyle(document.documentElement).getPropertyValue('--white').trim();
+  $('meta[name="theme-color"]').setAttribute('content', bar);
+  $('meta[name="color-scheme"]').setAttribute('content', t);
+  $$('.themebtn').forEach((b) => {
+    b.innerHTML = icon(t === 'dark' ? 'sun' : 'moon');
+    b.setAttribute('aria-label', t === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre');
+  });
+}
+function toggleTheme() {
+  const t = currentTheme() === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem(THEME_KEY, t); } catch {}
+  applyTheme(t);
+}
+darkQuery.addEventListener('change', (e) => { if (!savedTheme()) applyTheme(e.matches ? 'dark' : 'light'); });
+const themeBtn = () => '<button class="round themebtn" type="button"></button>';
+document.addEventListener('click', (e) => { if (e.target.closest('.themebtn')) toggleTheme(); });
+
 /* ============ Navigation ============ */
 let tab = 'journal';
 let curDate = today();
@@ -100,6 +125,7 @@ function render() {
   if (tab === 'journal') renderJournal();
   else if (tab === 'resume') renderResume();
   else renderProfil();
+  applyTheme(currentTheme());
 }
 $('#tabbar').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -254,7 +280,7 @@ function ring(eaten, budget, size = 184, stroke = 14) {
   const R = (size - stroke) / 2, C = 2 * Math.PI * R;
   const pct = budget > 0 ? Math.min(eaten / budget, 1) : 0;
   return `<svg viewBox="0 0 ${size} ${size}" class="ring" width="${size}" height="${size}">
-    <defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#D9774F"/><stop offset="1" stop-color="#B5512F"/></linearGradient></defs>
+    <defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--brand-light)"/><stop offset="1" style="stop-color:var(--brand)"/></linearGradient></defs>
     <circle cx="${size / 2}" cy="${size / 2}" r="${R}" class="ring-bg" stroke-width="${stroke}"/>
     <circle cx="${size / 2}" cy="${size / 2}" r="${R}" class="ring-fg ${eaten > budget ? 'over' : ''}" stroke-width="${stroke}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
   </svg>`;
@@ -284,7 +310,7 @@ function renderJournal() {
   $('#app').innerHTML = `
     <header class="largetitle">
       <div><small>${esc(dateSub(k))}</small><h1>${esc(dateTitle(k))}</h1></div>
-      <div class="navbtns"><button class="round" id="prev" aria-label="Jour précédent">${icon('left')}</button><button class="round" id="next" aria-label="Jour suivant">${icon('right')}</button></div>
+      <div class="navbtns">${themeBtn()}<button class="round" id="prev" aria-label="Jour précédent">${icon('left')}</button><button class="round" id="next" aria-label="Jour suivant">${icon('right')}</button></div>
     </header>
     ${weekStrip(k)}
     <section class="card summary">
@@ -706,7 +732,7 @@ function renderResume() {
   const sessions = vals.reduce((a, v) => a + peekDay(v.k).sport.length, 0);
   let streak = 0; { let k = today(); if (!dayTotals(k).kcal) k = shiftDate(k, -1); while (dayTotals(k).kcal > 0) { streak++; k = shiftDate(k, -1); } }
   $('#app').innerHTML = `
-    <header class="largetitle"><div><small>7 derniers jours</small><h1>Résumé</h1></div></header>
+    <header class="largetitle"><div><small>7 derniers jours</small><h1>Résumé</h1></div><div class="navbtns">${themeBtn()}</div></header>
     <section class="card">
       <p class="label in">Calories</p>
       <div class="bars">${vals.map((v) => `<div class="bcol ${v.k === today() ? 'tod' : ''}"><div class="btrack"><i style="height:${(v.kcal / max) * 100}%" class="${v.kcal > v.budget ? 'over' : ''}"></i><em style="bottom:${(g.kcal / max) * 100}%"></em></div><small>${parseKey(v.k).toLocaleDateString('fr-CH', { weekday: 'narrow' })}</small></div>`).join('')}</div>
@@ -726,7 +752,7 @@ function renderProfil() {
   const w = [...S.weights].sort((a, b) => b.date.localeCompare(a.date));
   const goal = GOALS.find((x) => x.id === p.goal);
   $('#app').innerHTML = `
-    <header class="largetitle"><div><small>${esc(goal.name)}</small><h1>Profil</h1></div></header>
+    <header class="largetitle"><div><small>${esc(goal.name)}</small><h1>Profil</h1></div><div class="navbtns">${themeBtn()}</div></header>
     <section class="card plan">
       <div class="hero small"><b>${fmt(t.kcal)}</b><span>kcal par jour</span></div>
       <div class="pm"><span><i class="dot p"></i>Prot. ${t.prot} g</span><span><i class="dot c"></i>Gluc. ${t.carbs} g</span><span><i class="dot f"></i>Lip. ${t.fat} g</span></div>

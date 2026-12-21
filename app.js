@@ -219,12 +219,12 @@ let seenDay = today(), hiddenAt = 0;
 function rollDay() {
   if (document.hidden) return; // app en arrière-plan : on attend ton retour, pour savoir combien de temps tu es parti
   const away = hiddenAt && Date.now() - hiddenAt >= 3600000, open = !$('#sheet').hidden;
-  if (today() === seenDay && !(away && !open && curDate !== today())) return;
+  if (today() === seenDay && !(away && curDate !== today())) return;
   if (open && !away) return; // saisie en cours (aller-retour rapide vers Claude, par exemple) : on attend qu'elle soit finie
   // App laissée plus d'une heure en arrière-plan : on revient à aujourd'hui, même si un ancien jour était affiché.
   if (away || curDate === seenDay) curDate = today();
-  if (open) return closeSheet(); // referme, puis repasse ici sans feuille ouverte
   seenDay = today();
+  if (open) closeSheet(); // une saisie laissée sur un ancien jour partirait à la mauvaise date
   if (S.profile) render();
 }
 document.addEventListener('visibilitychange', () => {
@@ -486,10 +486,14 @@ function renderJournal() {
   $('[data-weight]').onclick = () => openWeight(k > today() ? today() : k);
 }
 
-// Fiche corrigée à la main depuis (food.from = id du produit d'origine), sinon la copie telle quelle.
-function latest(food) {
-  const f = Object.values(S.foods).find((x) => x.from === food.id) || S.foods[food.id];
-  return f && f.source === 'Saisie perso' ? f : food;
+// Fiche actuelle d'un aliment copié dans le journal (food.from = id du produit d'origine, quand il a été corrigé).
+const cardOf = (food) => Object.values(S.foods).find((x) => x.from === food.id) || S.foods[food.id] || food;
+// Pour « Reprendre hier » et « Garder comme repas type » : la fiche si elle a été corrigée à la main, sinon la copie du jour telle quelle.
+function latest(food) { const f = cardOf(food); return f.source === 'Saisie perso' ? f : food; }
+// Enregistre une fiche. Les repas types qui contiennent cet aliment suivent ; les jours passés du journal gardent leurs valeurs.
+function setCard(food, ids = [food.id]) {
+  S.foods[food.id] = food;
+  S.combos.forEach((c) => c.items.forEach((x) => { if (ids.includes(x.food.id)) x.food = food; }));
 }
 const refreshed = (list) => list.map((e) => ({ ...e, food: latest(e.food) }));
 
@@ -678,7 +682,10 @@ function paintBar() {
   const ids = ses.added.map((a) => a.id), list = peekDay(ses.date).meals[ses.meal].filter((e) => ids.includes(e.id));
   const s = sumEntries(list), bar = $('#addbar');
   bar.hidden = !list.length;
-  bar.innerHTML = `<div><b>${plural(list.length, 'aliment')} ajouté${list.length > 1 ? 's' : ''}</b><small>${fmt(s.kcal)} kcal · ${r0(s.prot)} g de protéines</small></div><button class="btn" id="adddone">Terminé</button>`;
+  // La feuille cache le bandeau « Rien ne s'enregistre » : le dire aussi ici.
+  const text = $('#savebar').hidden ? `<b>${plural(list.length, 'aliment')} ajouté${list.length > 1 ? 's' : ''}</b><small>${fmt(s.kcal)} kcal · ${r0(s.prot)} g de protéines</small>`
+    : '<b class="overtxt">Pas enregistré</b><small>Touche Terminé, puis Sauvegarder en haut.</small>';
+  bar.innerHTML = `<div>${text}</div><button class="btn" id="adddone">Terminé</button>`;
   $('#adddone').onclick = closeSheet;
 }
 
@@ -844,10 +851,11 @@ async function lookupBarcode(code) {
 
 /* ============ Créer un aliment ============ */
 // o.entry : entrée du journal d'où l'on vient, pour la corriger au lieu d'en ajouter une nouvelle.
-// o.back : retour sans enregistrer. o.done : retour de la fiche ouverte après l'enregistrement.
+// o.changed : la fiche a été modifiée depuis l'entrée d'où l'on vient. o.back : retour sans enregistrer. o.done : retour de la fiche ouverte après l'enregistrement.
 function openCreateFood(pre, o = {}) {
   const f = pre || {}, val = (x) => (x == null ? '' : r1(x));
   openSheet(f.id ? 'Modifier l\'aliment' : 'Nouvel aliment', `
+    ${o.changed ? '<p class="warn">Cette fiche a changé depuis : voici ses valeurs actuelles.</p>' : ''}
     <p class="note">Recopie le tableau nutritionnel de l'étiquette, valeurs pour 100 g (ou 100 ml).</p>
     <form id="cf">
       <div class="list form">
@@ -883,9 +891,7 @@ function openCreateFood(pre, o = {}) {
     const from = f.id && f.id !== food.id ? f.id : f.from;
     if (from) food.from = from;
     if (f.id && f.id !== food.id) replaceFoodId(f.id, food.id); // produit corrigé : ta version prend sa place
-    // Les repas types suivent la correction ; les jours passés du journal gardent leurs valeurs.
-    S.combos.forEach((c) => c.items.forEach((x) => { if ([f.id, food.id, from].includes(x.food.id)) x.food = food; }));
-    S.foods[food.id] = food; save(); render(); // « Reprendre hier » affiche tout de suite les bonnes calories
+    setCard(food, [f.id, food.id, from]); save(); render(); // « Reprendre hier » affiche tout de suite les bonnes calories
     openPortion(food, { ...o, back: o.done === undefined ? o.back : o.done });
   };
 }
@@ -967,15 +973,26 @@ function openPasteClaude(meal) {
   });
   $('#cadd').onclick = () => {
     const { items } = parsed; if (!items.length) return;
+    // Pour « Annuler » : fiche et dernière quantité d'avant, et valeurs gardées dans chaque repas type
+    const before = {}, inCombos = S.combos.flatMap((c) => c.items.map((x) => [x, x.food]));
     const ids = items.map((x) => {
       const food = claudeFood(x), e = { id: uid(), food, grams: x.grams };
-      S.foods[food.id] = food; S.qty[food.id] = x.grams;
+      before[food.id] = before[food.id] || { food, old: S.foods[food.id], qty: S.qty[food.id] };
+      setCard(food); S.qty[food.id] = x.grams;
       S.recents = [food.id, ...S.recents.filter((id) => id !== food.id)].slice(0, 30);
       day(date).meals[mealSel].push(e);
       return e.id;
     });
     save(); closeSheet(); render();
-    toast(`${plural(ids.length, 'aliment')} ajouté${ids.length > 1 ? 's' : ''}`, () => { removeEntries(ids, date, mealSel); render(); });
+    toast(`${plural(ids.length, 'aliment')} ajouté${ids.length > 1 ? 's' : ''}`, () => {
+      Object.values(before).forEach(({ food, old, qty }) => {
+        if (!old) return deleteFood(food); // aliment nouveau : il n'existait pas avant
+        S.foods[food.id] = old; if (qty) S.qty[food.id] = qty; else delete S.qty[food.id];
+      });
+      inCombos.forEach(([x, f]) => { x.food = f; });
+      removeEntries(ids, date, mealSel); render();
+      if (ses && $('#addbar')) paintAdd();
+    });
   };
 }
 
@@ -1034,7 +1051,10 @@ function openPortion(food, o = {}) {
     removeEntries([entry.id], date, meal); closeSheet(); render();
     toast('Aliment supprimé', () => { if (old) { day(date).meals[meal].splice(i, 0, old); save(); render(); } });
   });
-  $('#pedit').onclick = () => openCreateFood(latest(food), { ...o, back: () => openPortion(food, o), done: o.back || null });
+  $('#pedit').onclick = () => {
+    const now = cardOf(food), changed = ['kcal', 'prot', 'carbs', 'fat'].some((n) => r1(now[n]) !== r1(food[n]));
+    openCreateFood(now, { ...o, changed, back: () => openPortion(food, o), done: o.back || null });
+  };
   $('#pforget') && ($('#pforget').onclick = () => {
     const undo = deleteFood(food); showAdd();
     toast('Supprimé de tes aliments', () => { undo(); if (ses && $('#addbar')) paintAdd(); });

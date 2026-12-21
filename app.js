@@ -136,6 +136,7 @@ $('#tabbar').addEventListener('click', (e) => {
 function segmented(id, opts, val) {
   return `<div class="seg" id="${id}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 }
+function actDesc(v) { const a = ACTIVITY_LEVELS.find((x) => x.v === v); return a ? `${a.name.toLowerCase()} (${a.desc.toLowerCase()})` : String(v); }
 function deltaLabel(goal) { return goal === 'gain' ? 'Surplus' : 'Déficit'; }
 function belowBmrWarning(t) {
   return t.kcal < t.bmr
@@ -498,7 +499,9 @@ async function lookupBarcode(code) {
 }
 
 /* ============ Créer un aliment ============ */
-function openCreateFood(pre) {
+// ctx = { meal, entry } : repas et entrée du journal d'où l'on vient, pour corriger cette entrée
+// au lieu d'en ajouter une nouvelle.
+function openCreateFood(pre, ctx = {}) {
   const f = pre || {};
   openSheet(f.id ? 'Modifier l\'aliment' : 'Nouvel aliment', `
     <p class="note">Recopie le tableau nutritionnel de l'étiquette, valeurs pour 100 g (ou 100 ml).</p>
@@ -530,7 +533,7 @@ function openCreateFood(pre) {
       kcal: num(d.kcal), prot: num(d.prot), carbs: num(d.carbs), fat: num(d.fat), serving: num(d.serving) || null, source: 'Saisie perso',
     };
     S.foods[food.id] = food; save();
-    openPortion(food, searchMeal);
+    openPortion(food, ctx.meal || searchMeal, ctx.entry);
   };
 }
 
@@ -637,7 +640,7 @@ function openPortion(food, meal, entry) {
     const d = day(curDate); d.meals[meal] = d.meals[meal].filter((x) => x.id !== entry.id);
     save(); closeSheet(); render(); toast('Supprimé');
   });
-  $('#pedit') && ($('#pedit').onclick = () => openCreateFood(food));
+  $('#pedit') && ($('#pedit').onclick = () => openCreateFood(food, { meal, entry }));
 }
 
 /* ============ Sport ============ */
@@ -769,7 +772,7 @@ function renderProfil() {
         <label class="field stack" id="f-act" ${p.maintMode === 'manual' ? 'hidden' : ''}><span>Activité</span><select name="activity">${ACTIVITY_LEVELS.map((a) => `<option value="${a.v}" ${a.v === p.activity ? 'selected' : ''}>${a.name}</option>`).join('')}</select></label>
         <label class="field toggle"><span>Ajouter le sport du journal au budget</span><input type="checkbox" name="addSport" ${p.addSport ? 'checked' : ''}><i class="sw"></i></label>
       </div>
-      <p class="note" id="maintnote">${p.maintMode === 'manual' ? 'Désactive « Ajouter le sport » si ton maintien inclut déjà tes séances.' : `Calculé : ${fmt(t.bmr)} kcal (métabolisme de base) × ${p.activity} = ${fmt(t.maint)} kcal.`}</p>
+      <p class="note" id="maintnote">${p.maintMode === 'manual' ? 'Désactive « Ajouter le sport » si ton maintien inclut déjà tes séances.' : `Calculé : ${fmt(t.bmr)} kcal (métabolisme de base) × ${p.activity} = ${fmt(t.maint)} kcal. Niveau choisi pour ton quotidien hors sport : ${esc(actDesc(p.activity))}.`}</p>
       <p class="label">Écart et protéines</p>
       <div class="list form">
         <label class="field"><span id="dlabel">${deltaLabel(p.goal)} / jour</span><input name="delta" inputmode="numeric" value="${Math.abs(r0(p.delta))}"><em>kcal</em></label>
@@ -800,6 +803,10 @@ function renderProfil() {
     pf.querySelectorAll('#seg-pmaint button').forEach((x) => x.classList.toggle('on', x === b));
     $('#f-manual').hidden = mode !== 'manual'; $('#f-act').hidden = mode === 'manual';
   });
+  pf.activity.onchange = () => {
+    const kg = currentWeight(), m = r0(bmrOf(p, kg) * +pf.activity.value);
+    $('#maintnote').textContent = `Calculé : ${fmt(bmrOf(p, kg))} kcal (métabolisme de base) × ${pf.activity.value} = ${fmt(m)} kcal. Niveau choisi pour ton quotidien hors sport : ${actDesc(+pf.activity.value)}. Touche Enregistrer pour l'appliquer.`;
+  };
   pf.goal.onchange = () => { $('#dlabel').textContent = deltaLabel(pf.goal.value) + ' / jour'; };
   pf.onsubmit = (e) => {
     e.preventDefault();

@@ -29,11 +29,13 @@ window.MEALS = [
   { id: 'snack', name: 'Collations', icon: 'snack' },
 ];
 
+// Quotidien HORS séances de sport : les séances sont notées dans le journal et s'ajoutent au budget.
+// Si la description parlait de sport, il serait compté deux fois (ici et dans le journal).
 window.ACTIVITY_LEVELS = [
-  { v: 1.2, name: 'Sédentaire', desc: 'Bureau, peu de marche' },
-  { v: 1.375, name: 'Légèrement actif', desc: 'Marche régulière, sport 1-2×/sem.' },
-  { v: 1.55, name: 'Actif', desc: 'Sport 3-5×/sem.' },
-  { v: 1.725, name: 'Très actif', desc: 'Sport intense presque tous les jours' },
+  { v: 1.2, name: 'Sédentaire', desc: 'Travail assis, peu de marche' },
+  { v: 1.375, name: 'Légèrement actif', desc: 'Travail assis, marche ou vélo chaque jour' },
+  { v: 1.55, name: 'Actif', desc: 'Travail debout ou beaucoup de déplacements à pied' },
+  { v: 1.725, name: 'Très actif', desc: 'Travail physique (chantier, manutention)' },
 ];
 
 // delta = écart de départ par rapport au maintien (kcal/jour), modifiable ensuite.

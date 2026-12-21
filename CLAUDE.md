@@ -6,6 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Web app personnelle (PWA) de suivi des calories, des repas et du sport, installée sur l'écran d'accueil d'un iPhone. Interface, commentaires et messages de commit en **français** (ton tutoiement dans l'UI). Formats de nombres et dates : `fr-CH`.
 
+## Règle de communication
+
+Le propriétaire du projet n'est pas développeur. **Avant chaque changement**, lui expliquer en français simple, sans jargon, ce qui va changer, pourquoi, et ce que ça change pour lui dans l'app. Si un terme technique est inévitable, l'expliquer en une phrase.
+
 ## Commandes
 
 Aucun build, aucune dépendance npm, aucun test, aucun linter : HTML/CSS/JS vanilla servis tels quels.

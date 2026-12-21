@@ -24,7 +24,7 @@
       }
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
   <main id="app"></main>
@@ -33,12 +33,14 @@
     <button data-tab="resume">Résumé</button>
     <button data-tab="profil">Profil</button>
   </nav>
-  <button id="askfab" class="fab" hidden aria-label="Demander à Claude"></button>
+  <!-- Plus utilisé. Gardé pour l'ancien app.js (v7), si le réseau coupe pendant la mise à jour : sans lui, écran vide. -->
+  <button id="askfab" hidden></button>
   <div id="sheet-backdrop" class="backdrop" hidden></div>
-  <section id="sheet" class="sheet" hidden></section>
-  <div id="toast" class="toast" hidden></div>
+  <section id="sheet" class="sheet" role="dialog" aria-modal="true" hidden></section>
+  <div id="toast" class="toast" role="status" hidden></div>
   <script src="vendor/zxing.min.js" defer></script>
-  <script src="data.js" defer></script>
-  <script src="app.js" defer></script>
+  <script src="data.js?v=8" defer></script>
+  <script src="aliments-ch.js?v=8" defer></script>
+  <script src="app.js?v=8" defer></script>
 </body>
 </html>

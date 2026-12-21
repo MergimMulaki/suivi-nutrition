@@ -2,13 +2,15 @@
 
 Web app personnelle de suivi des calories, des repas et du sport. Elle s'installe sur l'écran d'accueil de l'iPhone.
 
-- Journal : objectif du jour, anneau des calories restantes, macros, 4 repas, sport.
-- Aliments : recherche Open Food Facts (produits suisses d'abord), scan du code-barres, création d'aliments perso.
-- Coller depuis Claude : dans un repas, « Coller depuis Claude » ajoute les aliments calculés par Claude. Format, une ligne par aliment, valeurs pour la quantité mangée : `Nom | 120 g | 172 kcal | P 15 | G 1 | L 12`.
+- Journal : calories restantes, protéines, glucides et lipides à manger, 4 repas (Matin, Midi, Soir, Collations), sport et poids.
+- Ajout rapide : la fenêtre reste ouverte, « + » ajoute avec la dernière quantité, « Reprendre hier » recopie un repas. Favoris et repas types.
+- Aliments : base suisse des valeurs nutritives (1216 aliments, hors connexion), produits de marque et code-barres via Open Food Facts, aliments perso.
+- Coller depuis Claude : dans un repas, « Coller Claude » ajoute les aliments calculés par Claude. Format, une ligne par aliment, valeurs pour la quantité mangée : `Nom | 120 g | 172 kcal | P 15 | G 1 | L 12`.
 - Sport : estimation MET × poids × durée (Compendium of Physical Activities), remplaçable par le chiffre de la montre.
-- Données stockées uniquement sur l'appareil ; export/import d'une sauvegarde JSON dans Profil.
+- Résumé : courbe de poids, calories, protéines et séances sur une semaine, un mois ou 3 mois.
+- Données stockées uniquement sur l'appareil ; sauvegarde et restauration JSON dans Profil.
 
 Mise en ligne : GitHub Pages (Settings → Pages → Deploy from branch → main / root).
 Installation iPhone : ouvrir l'adresse dans Safari → Partager → « Sur l'écran d'accueil ».
 
-Crédits : Open Food Facts (ODbL), ZXing (Apache 2.0, voir vendor/ZXING-LICENSE).
+Crédits : Base de données suisse des valeurs nutritives V 7.1, OSAV (naehrwertdaten.ch), Open Food Facts (ODbL), ZXing (Apache 2.0, voir vendor/ZXING-LICENSE).

@@ -250,6 +250,9 @@ function hillArt(id, h) {
   const lines = [...Array(Math.ceil(h / 15) + 1)].map((_, i) => `<path transform="translate(0 ${i * 15 - 10})" d="${HILLS[id]}"/>`).join('');
   return `<svg class="edge" viewBox="0 0 393 ${EDGE}" preserveAspectRatio="none" aria-hidden="true"><path d="${HILLS[id]}V${EDGE}H0Z"/></svg><svg class="lines" viewBox="0 0 393 ${r0(h)}" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>`;
 }
+// La vague dépasse sur la couche du dessus : la toucher vaut toucher sa propre couche.
+// Le dessin reste hors du bouton : Safari peut couper ce qui dépasse d'un bouton.
+const wireEdges = () => $$('.edge path').forEach((p) => p.onclick = () => { const b = p.closest('.hill').querySelector('.all'); if (b) b.click(); });
 
 /* Animations : seulement ce qui vient de changer, et rien si le téléphone demande de réduire les animations. */
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -509,6 +512,7 @@ function renderJournal() {
   });
   $('[data-sport]').onclick = () => (peekDay(k).sport.length ? openSportList(k) : openSport());
   $('[data-weight]').onclick = () => openWeight(k > today() ? today() : k);
+  wireEdges();
   drawn = { k, h: hills.h, left, budget: t.budget, kcal: Object.fromEntries(MEALS.map((m) => [m.id, sumEntries(peekDay(k).meals[m.id]).kcal])) };
   playJournal();
 }
@@ -699,7 +703,7 @@ function showAdd() {
       <button class="tile" id="create">${icon('edit')}<span>Créer</span></button>
       <button class="tile" id="fromclaude">${icon('spark')}<span>Coller Claude</span></button>
     </div>
-    <div id="addbar" class="addbar" hidden></div>`, { tall: true });
+    <div id="addbar" class="addbar" hidden></div>`, { tall: true, redraw: () => { if (ses) paintBar(); } });
   $('#scan').onclick = openScanner;
   $('#create').onclick = () => openCreateFood({ name: ses.q }, { back: showAdd });
   $('#fromclaude').onclick = () => openPasteClaude(ses.meal);
@@ -1410,6 +1414,7 @@ function renderProfil() {
     drawLines($$('.plan .lines path'), 520, 120); countTo($('.big .n'), t.maint, t.kcal, 420); seen = 'profil';
   }
   $$('[data-set]').forEach((b) => b.onclick = () => SETTINGS[b.dataset.set]());
+  wireEdges();
   $$('[data-backup]').forEach((b) => b.onclick = exportBackup);
   $$('#seg-theme button').forEach((b) => b.onclick = () => { setTheme(b.dataset.v); render(); });
   $('[data-rescue]') && ($('[data-rescue]').onclick = sendRescue);

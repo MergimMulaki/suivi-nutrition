@@ -1,8 +1,8 @@
 // Garde l'app utilisable hors connexion. À chaque mise à jour : changer VERSION ici ET les « ?v= » de index.html.
 // Le ?v= distingue les fichiers de deux versions ; page() garantit qu'une page part toujours avec les fichiers de sa version.
-const VERSION = 'v8';
+const VERSION = 'v9';
 const V = '?v=' + VERSION.slice(1);
-const SHELL = ['./', 'index.html', 'style.css' + V, 'app.js' + V, 'data.js' + V, 'aliments-ch.js' + V, 'vendor/zxing.min.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
+const SHELL = ['./', 'index.html', 'style.css' + V, 'app.js' + V, 'data.js' + V, 'aliments-ch.js' + V, 'fonts/gabarito.woff2?v=1', 'vendor/zxing.min.js', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))));

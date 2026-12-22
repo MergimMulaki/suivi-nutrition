@@ -24,10 +24,10 @@ window.ACTIVITIES = [
 
 // Matin / Midi / Soir : en Suisse romande, « dîner » désigne souvent le repas de midi.
 window.MEALS = [
-  { id: 'breakfast', name: 'Matin', icon: 'breakfast' },
-  { id: 'lunch', name: 'Midi', icon: 'lunch' },
-  { id: 'dinner', name: 'Soir', icon: 'dinner' },
-  { id: 'snack', name: 'Collations', icon: 'snack' },
+  { id: 'breakfast', name: 'Matin' },
+  { id: 'lunch', name: 'Midi' },
+  { id: 'dinner', name: 'Soir' },
+  { id: 'snack', name: 'Collations' },
 ];
 
 // Quotidien HORS séances de sport : les séances sont notées dans le journal et s'ajoutent au budget.
@@ -54,11 +54,6 @@ window.ICONS = {
   journal: '<path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6z"/><path d="M6 3v18"/><path d="M10 8h5M10 12h5"/>',
   resume: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   profil: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
-  breakfast: '<path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 4v3M4.9 8.9l2 2M19.1 8.9l-2 2"/>',
-  lunch: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
-  dinner: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
-  snack: '<path d="M12 7c-1-2-4-3-6-1.5S3 11 4.5 15s4 6 5.5 6 1.5-.7 2-.7 .5.7 2 .7 4-2 5.5-6S20 7 18 5.5 13 5 12 7z"/><path d="M12 7c0-2 1-3.5 3-4"/>',
-  sport: '<path d="M12 2c1 3 4 5 4 9a4 4 0 0 1-8 0c0-2 1-3 1-3s.5 2 2 2c0-3-1-5 1-8z"/><path d="M8 15a4 4 0 0 0 8 0"/>',
   scan: '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 8v8M10 8v8M13 8v8M17 8v8"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
@@ -70,8 +65,14 @@ window.ICONS = {
   spark: '<path d="M12 3l1.8 4.9L19 9.7l-5.2 1.8L12 16.5l-1.8-5L5 9.7l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"/>',
-  scale: '<rect x="3" y="4" width="18" height="16" rx="4"/><path d="M8 9.5a6 6 0 0 1 8 0M12 12.5l1.5-3"/>',
-  cal: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M8 3v4M16 3v4"/>',
   trash: '<path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7M10.5 11v5M13.5 11v5"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+};
+
+// Contour de chaque couche du Journal, du Résumé et du Profil, dans un cadre de 393 × 26 (il s'étire à la largeur de l'écran)
+window.HILLS = {
+  breakfast: 'M0 14C50 14 84 25 140 22S262 3 318 3S372 9 393 12',
+  lunch: 'M0 5C44 1 84 3 128 12S214 25 262 24S352 13 393 9',
+  dinner: 'M0 22C64 22 92 6 158 4S262 17 306 20S372 20 393 18',
+  snack: 'M0 9C52 15 92 23 150 21S252 7 300 5S368 11 393 15',
 };

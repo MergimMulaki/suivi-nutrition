@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light">
   <title>Suivi nutrition</title>
-  <meta name="theme-color" content="#FFFFFF">
+  <meta name="theme-color" content="#F7F8F4">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -19,12 +19,14 @@
       var t = localStorage.getItem('suivi-nutrition-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
       document.documentElement.dataset.theme = t;
       if (t === 'dark') {
-        document.querySelector('meta[name="theme-color"]').content = '#2A2421';
+        document.querySelector('meta[name="theme-color"]').content = '#111814';
         document.querySelector('meta[name="color-scheme"]').content = 'dark';
       }
     } catch (e) {}
   </script>
-  <link rel="stylesheet" href="style.css?v=8">
+  <!-- La police ne change jamais : son « ?v=1 » reste à 1 (aussi dans style.css et sw.js). -->
+  <link rel="preload" href="fonts/gabarito.woff2?v=1" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
   <main id="app"></main>
@@ -39,8 +41,8 @@
   <section id="sheet" class="sheet" role="dialog" aria-modal="true" hidden></section>
   <div id="toast" class="toast" role="status" hidden></div>
   <script src="vendor/zxing.min.js" defer></script>
-  <script src="data.js?v=8" defer></script>
-  <script src="aliments-ch.js?v=8" defer></script>
-  <script src="app.js?v=8" defer></script>
+  <script src="data.js?v=9" defer></script>
+  <script src="aliments-ch.js?v=9" defer></script>
+  <script src="app.js?v=9" defer></script>
 </body>
 </html>

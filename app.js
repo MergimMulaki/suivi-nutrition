@@ -180,7 +180,7 @@ function savedTheme() { try { return localStorage.getItem(THEME_KEY); } catch { 
 function currentTheme() { return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'; }
 function applyTheme(t) {
   document.documentElement.dataset.theme = t;
-  const bar = getComputedStyle(document.documentElement).getPropertyValue('--white').trim();
+  const bar = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
   $('meta[name="theme-color"]').setAttribute('content', bar);
   $('meta[name="color-scheme"]').setAttribute('content', t);
 }
@@ -197,6 +197,7 @@ let curDate = today();
 $$('#tabbar button').forEach((b) => b.insertAdjacentHTML('afterbegin', icon(b.dataset.tab)));
 
 function render() {
+  $('#app').classList.toggle('day', !!S.profile && tab === 'journal');
   if (!S.profile) { $('#tabbar').hidden = true; return renderOnboarding(); }
   $('#tabbar').hidden = false;
   $$('#tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
@@ -207,10 +208,11 @@ function render() {
 }
 $('#tabbar').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  tab = b.dataset.tab; render(); window.scrollTo(0, 0);
+  showTab(b.dataset.tab);
 });
+function showTab(t) { tab = t; seen = null; render(); window.scrollTo(0, 0); }
 
-const askBtn = () => `<button class="round ask" type="button" aria-label="Demander à Claude">${icon('spark')}</button>`;
+const askBtn = () => `<button class="tap ask" type="button" aria-label="Demander à Claude">${icon('spark')}</button>`;
 document.addEventListener('click', (e) => { if (e.target.closest('.ask')) openAsk(); });
 
 // Passage de minuit : l'app reste ouverte des jours en arrière-plan sur iPhone.
@@ -238,6 +240,32 @@ setInterval(rollDay, 20000);
 function segmented(id, opts, val) {
   return `<div class="seg" id="${id}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(v) === String(val) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
 }
+// Grand chiffre : une case fixe par caractère, pour que rien ne tremble quand il défile.
+const digits = (n) => [...fmt(n)].map((c) => `<i${/\d/.test(c) ? (c === '1' ? ' class="un"' : '') : ' class="sp"'}>${c}</i>`).join('');
+const bigNumber = (n) => `<span class="n" aria-hidden="true">${digits(n)}</span><span class="sr">${fmt(n)}</span>`;
+
+/* Collines : le contour d'une couche déborde sur celle du dessus ; répété vers le bas, il donne les lignes de niveau. */
+const EDGE = 26, OVERLAP = 18;
+function hillArt(id, h) {
+  const lines = [...Array(Math.ceil(h / 15) + 1)].map((_, i) => `<path transform="translate(0 ${i * 15 - 10})" d="${HILLS[id]}"/>`).join('');
+  return `<svg class="edge" viewBox="0 0 393 ${EDGE}" preserveAspectRatio="none" aria-hidden="true"><path d="${HILLS[id]}V${EDGE}H0Z"/></svg><svg class="lines" viewBox="0 0 393 ${r0(h)}" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>`;
+}
+
+/* Animations : seulement ce qui vient de changer, et rien si le téléphone demande de réduire les animations. */
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+function move(el, frames, o) { if (el && el.animate && !calm.matches) el.animate(frames, { fill: 'backwards', easing: 'cubic-bezier(.2,.8,.2,1)', ...o }); }
+const drawLines = (list, duration, delay) => list.forEach((p, i) => move(p, [{ strokeDasharray: '0 460' }, { strokeDasharray: '460 0' }], { duration, delay: delay + (i % 6) * 25, easing: 'ease-out' }));
+function countTo(el, from, to, ms) {
+  if (!el || calm.matches || from === to) return;
+  const t0 = performance.now();
+  (function step(t) {
+    if (!el.isConnected) return;
+    const x = Math.min(1, Math.max(0, (t - t0) / ms));
+    el.innerHTML = digits(Math.abs(from + (to - from) * (1 - (1 - x) ** 3)));
+    if (x < 1) requestAnimationFrame(step);
+  })(t0);
+}
+
 function deltaLabel(goal) { return goal === 'gain' ? 'Surplus' : 'Déficit'; }
 function belowBmrWarning(t) {
   return t.kcal < t.bmr
@@ -387,103 +415,149 @@ function dateTitle(k) {
 }
 function dateSub(k) { return cap(frDate(k, { weekday: 'long', day: 'numeric', month: 'long' })); }
 
-function ring(eaten, budget, size = 132, stroke = 11) {
-  const R = (size - stroke) / 2, C = 2 * Math.PI * R;
-  const pct = budget > 0 ? Math.min(eaten / budget, 1) : 0;
-  return `<svg viewBox="0 0 ${size} ${size}" class="ring" width="${size}" height="${size}" aria-hidden="true">
-    <defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" style="stop-color:var(--brand-light)"/><stop offset="1" style="stop-color:var(--brand)"/></linearGradient></defs>
-    <circle cx="${size / 2}" cy="${size / 2}" r="${R}" class="ring-bg" stroke-width="${stroke}"/>
-    <circle cx="${size / 2}" cy="${size / 2}" r="${R}" class="ring-fg ${eaten > budget ? 'over' : ''}" stroke-width="${stroke}" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}" transform="rotate(-90 ${size / 2} ${size / 2})"/>
-  </svg>`;
-}
-function miniRing(pct, over) {
-  const R = 15, C = 2 * Math.PI * R;
-  return `<svg viewBox="0 0 36 36" class="mini" aria-hidden="true"><circle cx="18" cy="18" r="${R}" class="ring-bg" stroke-width="3.5"/><circle cx="18" cy="18" r="${R}" class="ring-fg ${over ? 'over' : ''}" stroke-width="3.5" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - Math.min(pct, 1))}" transform="rotate(-90 18 18)"/></svg>`;
+// Titre court : « Aujourd'hui mar. 22 déc. » ou « Mercredi 16 déc. »
+function dayHeading(k) {
+  const near = Math.abs(Math.round((parseKey(k) - parseKey(today())) / 864e5)) <= 1;
+  return `<b>${esc(dateTitle(k))}</b> ${esc(frDate(k, { ...(near ? { weekday: 'short' } : {}), day: 'numeric', month: 'short' }))}`;
 }
 // Ce qu'il reste à manger. Dépasser ses protéines n'est pas une alerte ; dépasser glucides ou lipides, oui.
 function macro(label, v, t, cls) {
   const left = t - v, pct = t > 0 ? Math.min((v / t) * 100, 100) : 0;
   const over = cls !== 'p' && v > t * 1.05;
-  const txt = left >= 0.5 ? `${r0(left)} g` : cls === 'p' ? 'atteint' : over ? `${r0(-left)} g en trop` : '0 g';
-  return `<div class="macro ${cls}"><div class="l"><span>${label}</span><b class="${over ? 'overtxt' : ''}">${txt}</b></div><div class="mbar"><i class="${cls} ${over ? 'over' : ''}" style="width:${pct}%"></i></div></div>`;
+  const txt = left >= 0.5 ? `${r0(left)} g` : cls === 'p' ? `${icon('check')}<span class="sr">atteint</span>` : over ? `+${r0(-left)} g<span class="sr"> en trop</span>` : '0 g';
+  return `<div class="macro"><span>${label}</span><b class="${over ? 'overtxt' : ''}">${txt}</b><div class="mbar"><i class="${over ? 'over' : ''}" style="width:${pct}%"></i></div></div>`;
 }
 function weekStrip(k) {
   const d = parseKey(k); const monday = shiftDate(k, -((d.getDay() + 6) % 7));
   return `<div class="week">${[...Array(7)].map((_, i) => {
-    const dk = shiftDate(monday, i); const t = dayTotals(dk);
-    const pct = t.budget ? t.kcal / t.budget : 0;
-    return `<button class="wd ${dk === k ? 'cur' : ''} ${dk === today() ? 'tod' : ''}" data-day="${dk}" aria-label="${esc(dateSub(dk))}">
-      <small>${frDate(dk, { weekday: 'narrow' })}</small>
-      <span class="wr">${miniRing(pct, t.kcal > t.budget)}<em>${parseKey(dk).getDate()}</em></span></button>`;
+    const dk = shiftDate(monday, i), t = dayTotals(dk), pct = t.budget > 0 ? Math.min((t.kcal / t.budget) * 100, 100) : 0;
+    return `<button class="wd ${dk === k ? 'cur' : ''} ${dk === today() ? 'tod' : ''} ${t.kcal > t.budget ? 'over' : ''}" data-day="${dk}" aria-label="${esc(dateSub(dk))}"${dk === k ? ' aria-current="date"' : ''}>${frDate(dk, { weekday: 'narrow' })} ${parseKey(dk).getDate()}<u><i style="width:${pct}%"></i></u></button>`;
   }).join('')}</div>`;
 }
 
-const unfolded = new Set(); // repas dépliés : « 2026-12-21|lunch »
-const lineIcon = (name) => `<span class="mi">${icon(name)}</span>`;
-
-function mealRow(m, k) {
-  const list = peekDay(k).meals[m.id], prev = refreshed(peekDay(shiftDate(k, -1)).meals[m.id]);
-  const open = list.length && unfolded.has(k + '|' + m.id);
-  const text = list.length
-    ? `<button class="t" data-open="${m.id}" aria-expanded="${!!open}"><b>${m.name}${icon('chev', open ? 'down' : '')}</b><small>${open ? plural(list.length, 'aliment') : esc(list.map((e) => e.food.name).join(', '))}</small></button>`
-    : `<div class="t"><b>${m.name}</b>${prev.length ? `<button class="rep" data-again="${m.id}">Reprendre ${k === today() ? 'hier' : 'la veille'} · ${fmt(sumEntries(prev).kcal)} kcal</button>` : '<small>Rien de noté</small>'}</div>`;
-  return `<div class="meal"><div class="ml">${lineIcon(m.icon)}${text}<span class="v">${list.length ? fmt(sumEntries(list).kcal) : ''}</span><button class="add" data-meal="${m.id}" aria-label="Ajouter à ${m.name}">${icon('plus')}</button></div>
-    ${open ? `<div class="mopen">${list.map((e) => `<button class="entry" data-eid="${m.id}|${esc(e.id)}"><span>${esc(e.food.name)}<small>${esc(e.food.brand ? e.food.brand + ' · ' : '')}${f1(e.grams)} g</small></span><b>${fmt(entryValues(e).kcal)} kcal</b></button>`).join('')}
-      <button class="textbtn" data-keep="${m.id}">Garder comme repas type</button></div>` : ''}</div>`;
+// Repas du moment, selon l'heure : son « + » est plein. S'il est déjà noté, c'est le suivant.
+function mealNow(k) {
+  if (k !== today()) return null;
+  const n = new Date(), h = n.getHours() + n.getMinutes() / 60, d = peekDay(k);
+  const order = h < 11 ? ['breakfast', 'lunch', 'snack', 'dinner'] : h < 14.5 ? ['lunch', 'snack', 'dinner'] : h < 17.5 ? ['snack', 'dinner'] : ['dinner', 'snack'];
+  return order.find((id) => !d.meals[id].length) || null;
 }
-function sportRow(k, t) {
-  const list = peekDay(k).sport, open = list.length && unfolded.has(k + '|sport');
-  const text = list.length
-    ? `<button class="t" data-open="sport" aria-expanded="${!!open}"><b>Sport${icon('chev', open ? 'down' : '')}</b><small>${t.goal.addSport ? '' : 'Déjà dans ton maintien · '}${esc(list.map((s) => s.name).join(', '))}</small></button>`
-    : '<div class="t"><b>Sport</b><small>Rien de noté</small></div>';
-  return `<div class="meal"><div class="ml">${lineIcon('sport')}${text}<span class="v">${list.length ? fmt(t.sport) : ''}</span><button class="add" data-sport aria-label="Ajouter du sport">${icon('plus')}</button></div>
-    ${open ? `<div class="mopen">${list.map((s) => `<button class="entry" data-sid="${esc(s.id)}"><span>${esc(s.name)}<small>${s.steps ? fmt(s.steps) + ' pas · ~' + s.min + ' min' : s.min ? s.min + ' min' : 'saisie manuelle'}</small></span><b>${fmt(s.kcal)} kcal</b></button>`).join('')}</div>` : ''}</div>`;
+// Place gardée en bas d'une couche quand celle du dessous est notée : son contour déborde dessus.
+const under = (d, i) => (i > 0 && d.meals[MEALS[i - 1].id].length ? OVERLAP : 0);
+// Hauteur de chaque repas en proportion de ses kcal : la pile entière vaut le budget du jour.
+function hillHeights(k, t, H) {
+  const d = peekDay(k), scale = (H - 44) / Math.max(t.budget, t.kcal / 1.25, 1), h = {}, empty = [];
+  let used = 0;
+  MEALS.forEach((m, i) => {
+    if (!d.meals[m.id].length) return empty.push([m.id, 50 + under(d, i)]);
+    h[m.id] = Math.max(44 + under(d, i), sumEntries(d.meals[m.id]).kcal * scale); used += h[m.id];
+  });
+  empty.forEach(([id, min]) => { h[id] = Math.max(min, (H - used) / empty.length); });
+  return { h, excess: Math.max(0, t.kcal - t.budget) * scale };
 }
-function weightRow(k) {
-  const upTo = sortedWeights().filter((x) => x.date <= k), last = upTo[upTo.length - 1];
-  const when = !last ? 'Pas encore noté' : last.date === k ? 'Noté ce jour' : `Dernier : ${frDate(last.date, { day: 'numeric', month: 'long' })}`;
-  return `<div class="meal"><div class="ml">${lineIcon('scale')}<div class="t"><b>Poids</b><small>${when}</small></div><span class="v">${last ? f1(last.kg) + ' kg' : ''}</span><button class="add" data-weight aria-label="Noter mon poids">${icon(last && last.date === k ? 'edit' : 'plus')}</button></div></div>`;
+function mealHill(m, i, k, { h, excess }) {
+  const d = peekDay(k), list = d.meals[m.id], gap = under(d, i), last = MEALS.filter((x) => d.meals[x.id].length).pop();
+  // Part en trop : hachurée en haut du dernier repas noté, sans jamais couvrir son texte.
+  const top = excess && last === m ? Math.max(8, Math.min(excess, h[m.id] - 44 - gap)) : 0;
+  const box = `data-hill="${m.id}" style="height:${h[m.id].toFixed(1)}px;padding-top:${top.toFixed(1)}px;padding-bottom:${gap}px;z-index:${4 - i}"`;
+  if (!list.length) {
+    const prev = refreshed(peekDay(shiftDate(k, -1)).meals[m.id]);
+    return `<section class="hill ${m.id} ${mealNow(k) === m.id ? 'now' : ''}" ${box}><button class="all" data-meal="${m.id}" aria-label="Ajouter à ${m.name}"></button>
+      <div class="txt"><b>${m.name}</b>${prev.length ? `<button class="rep" data-again="${m.id}">Reprendre ${k === today() ? 'hier' : 'la veille'}, ${fmt(sumEntries(prev).kcal)} kcal</button>` : '<small>Rien de noté</small>'}</div><span class="plus">${icon('plus')}</span></section>`;
+  }
+  return `<section class="hill full ${m.id}" ${box}>${hillArt(m.id, h[m.id])}${top ? `<i class="excess" style="height:${top.toFixed(1)}px"></i>` : ''}
+    <button class="all" data-open="${m.id}" aria-label="Voir ${m.name}"></button>
+    <div class="txt"><b>${m.name}</b>${h[m.id] - top - gap >= 48 ? `<small>${esc(list.map((e) => e.food.name).join(', '))}</small>` : ''}</div><span class="v">${fmt(sumEntries(list).kcal)}</span><button class="plus" data-meal="${m.id}" aria-label="Ajouter à ${m.name}">${icon('plus')}</button></section>`;
+}
+function bodyRow(k, t) {
+  const sport = peekDay(k).sport, w = sortedWeights().filter((x) => x.date <= k).pop();
+  const when = !w ? 'pas encore noté' : w.date === k ? 'noté ce jour' : `noté le ${frDate(w.date, { day: 'numeric', month: 'short' })}`;
+  return `<div class="base"><div class="body">
+    <button data-sport><b>Sport</b>${sport.length ? `${fmt(t.sport)} kcal` : ''}<small>${sport.length ? (t.goal.addSport ? '' : 'Déjà dans ton maintien, ') + esc(sport.map((s) => s.name).join(', ')) : 'rien de noté'}</small></button>
+    <button data-weight><b>Poids</b>${w ? `${f1(w.kg)} kg` : ''}<small>${when}</small></button></div></div>`;
 }
 
 function renderJournal() {
-  const k = curDate, t = dayTotals(k), g = t.goal, left = t.budget - t.kcal;
+  const k = curDate, t = dayTotals(k), g = t.goal, left = t.budget - t.kcal, now = k === today();
+  // La pile prend la place qui reste entre le bloc du haut et les onglets.
+  const free = window.innerHeight - $('#tabbar').offsetHeight - parseFloat(getComputedStyle($('#app')).paddingTop) - $('#savebar').offsetHeight - (now ? 364 : 412);
+  const H = Math.max(now ? 330 : 286, Math.min(560, free)), hills = hillHeights(k, t, H);
+  const tall = Math.max(H, Object.values(hills.h).reduce((a, x) => a + x, 0));
   $('#app').innerHTML = `
-    <header class="largetitle">
-      <div><label class="datepick">${icon('cal')}<small>${esc(dateSub(k))}</small><input type="date" id="godate" value="${k}" aria-label="Aller à une date"></label><h1>${esc(dateTitle(k))}</h1></div>
-      <div class="navbtns"><button class="round" id="prev" aria-label="Jour précédent">${icon('left')}</button><button class="round" id="next" aria-label="Jour suivant">${icon('right')}</button>${askBtn()}</div>
-    </header>
-    ${k !== today() ? '<button class="backtoday" id="gotoday">Revenir à aujourd\'hui</button>' : ''}
-    ${weekStrip(k)}
-    <section class="card summary">
-      <div class="ringwrap">${ring(t.kcal, t.budget)}<div class="ringtxt"><b class="${left < 0 ? 'overtxt' : ''}">${fmt(Math.abs(left))}</b><small>${left >= 0 ? 'kcal restantes' : 'kcal en trop'}</small></div></div>
-      <div class="macros"><span class="rh">Reste à manger</span>${macro('Protéines', t.prot, g.prot, 'p')}${macro('Glucides', t.carbs, g.carbs, 'c')}${macro('Lipides', t.fat, g.fat, 'f')}</div>
-      <p class="bud"><b>${fmt(t.kcal)}</b> mangées sur <b>${fmt(t.budget)}</b>${g.addSport && t.sport ? ` (${fmt(g.kcal)} + ${fmt(t.sport)} de sport)` : ''}</p>
+    <header class="head"><label class="datepick"><h1>${dayHeading(k)}</h1>${icon('chev')}<input type="date" id="godate" value="${k}" aria-label="Aller à une date"></label>
+      <nav><button class="tap" id="prev" aria-label="Jour précédent">${icon('left')}</button><button class="tap" id="next" aria-label="Jour suivant">${icon('right')}</button>${askBtn()}</nav></header>
+    ${now ? '' : '<button class="backtoday" id="gotoday">Revenir à aujourd\'hui</button>'}
+    <section class="block ${left < 0 ? 'over' : ''}">
+      ${weekStrip(k)}
+      <div class="big">${bigNumber(Math.abs(left))}<p><b>${left >= 0 ? 'kcal restantes' : 'kcal en trop'}</b>${fmt(t.kcal)} sur ${fmt(t.budget)}${g.addSport && t.sport ? `<br>dont ${fmt(t.sport)} de sport` : ''}</p></div>
+      <p class="left">Reste à manger${t.carbs > g.carbs * 1.05 || t.fat > g.fat * 1.05 ? ' (+ : en trop)' : ''}</p>
+      <div class="macros">${macro('Protéines', t.prot, g.prot, 'p')}${macro('Glucides', t.carbs, g.carbs, 'c')}${macro('Lipides', t.fat, g.fat, 'f')}</div>
     </section>
-    <h2 class="section">Repas, en kcal</h2>
-    <div class="list">${MEALS.map((m) => mealRow(m, k)).join('')}</div>
-    <h2 class="section">Corps</h2>
-    <div class="list">${sportRow(k, t)}${weightRow(k)}</div>`;
+    <div class="hills" style="height:${tall.toFixed(1)}px">${MEALS.map((m, i) => mealHill(m, i, k, hills)).join('')}</div>
+    ${bodyRow(k, t)}`;
   const go = (d) => { curDate = d; render(); };
   $('#prev').onclick = () => go(shiftDate(k, -1));
   $('#next').onclick = () => go(shiftDate(k, 1));
   $('#gotoday') && ($('#gotoday').onclick = () => go(today()));
   $('#godate').onchange = (e) => { if (e.target.value) go(e.target.value); };
   $$('[data-day]').forEach((b) => b.onclick = () => go(b.dataset.day));
-  $$('[data-open]').forEach((b) => b.onclick = () => { const id = k + '|' + b.dataset.open; if (!unfolded.delete(id)) unfolded.add(id); render(); });
   $$('[data-meal]').forEach((b) => b.onclick = () => openAdd(b.dataset.meal));
+  $$('[data-open]').forEach((b) => b.onclick = () => openMeal(b.dataset.open, k));
   $$('[data-again]').forEach((b) => b.onclick = () => {
     const meal = b.dataset.again, ids = copyEntries(refreshed(peekDay(shiftDate(k, -1)).meals[meal]), k, meal);
     render(); toast(`${plural(ids.length, 'aliment')} ajouté${ids.length > 1 ? 's' : ''}`, () => { removeEntries(ids, k, meal); render(); });
   });
-  $$('[data-keep]').forEach((b) => b.onclick = () => openKeepCombo(refreshed(peekDay(k).meals[b.dataset.keep])));
-  $$('[data-eid]').forEach((b) => b.onclick = () => {
-    const [meal, id] = b.dataset.eid.split('|');
-    const e = peekDay(k).meals[meal].find((x) => x.id === id);
-    if (e) openPortion(e.food, { entry: e, meal, date: k });
-  });
-  $('[data-sport]').onclick = () => openSport();
-  $$('[data-sid]').forEach((b) => b.onclick = () => openSport(peekDay(k).sport.find((s) => s.id === b.dataset.sid)));
+  $('[data-sport]').onclick = () => (peekDay(k).sport.length ? openSportList(k) : openSport());
   $('[data-weight]').onclick = () => openWeight(k > today() ? today() : k);
+  drawn = { k, h: hills.h, left, budget: t.budget, kcal: Object.fromEntries(MEALS.map((m) => [m.id, sumEntries(peekDay(k).meals[m.id]).kcal])) };
+  playJournal();
+}
+
+// drawn : ce qui est à l'écran. seen : ce que tu as déjà vu (null : l'écran vient de s'ouvrir). L'écart entre les deux s'anime.
+let drawn = null, seen = null;
+function playJournal() {
+  if (!drawn || tab !== 'journal' || !$('#sheet').hidden) return; // feuille ouverte : on montre le changement quand elle se ferme
+  const was = seen, now = drawn, hill = (id) => $(`[data-hill=${id}]`); seen = now;
+  if (was === now) return;
+  if (!was) {
+    MEALS.forEach((m, i) => move(hill(m.id), [{ height: 0, opacity: 0 }, { height: now.h[m.id] + 'px', opacity: 1 }], { duration: 340, delay: i * 40 }));
+    drawLines($$('.lines path'), 520, 120);
+    return countTo($('.big .n'), now.budget, now.left, 420);
+  }
+  MEALS.forEach(({ id }) => {
+    const from = { height: was.h[id] + 'px' }, to = { height: now.h[id] + 'px' };
+    if (was.k === now.k && now.kcal[id] > was.kcal[id]) { // repas ajouté : la colline se soulève, puis ses lignes se dessinent
+      if (!was.kcal[id]) { from.clipPath = 'inset(100% 0 0 0)'; to.clipPath = 'inset(-40px 0 0 0)'; }
+      move(hill(id), [from, to], { duration: 380, easing: 'cubic-bezier(.3,1.25,.5,1)' });
+      drawLines($$('.lines path', hill(id)), 420, 80);
+    } else if (Math.abs(was.h[id] - now.h[id]) > 0.5) move(hill(id), [from, to], { duration: 300 });
+  });
+  countTo($('.big .n'), was.left, now.left, 300);
+}
+
+/* Repas ou sport déjà notés : la liste, à corriger ou à compléter */
+const dayTag = (k, more = '') => { const t = [k === today() ? '' : esc(dateTitle(k).toLowerCase()), more].filter(Boolean).join(', '); return t && ` <small>${t}</small>`; };
+const macroLine = (v, f) => `<span><i class="dot p"></i>Protéines ${f(v.prot)} g</span><span><i class="dot c"></i>Glucides ${f(v.carbs)} g</span><span><i class="dot f"></i>Lipides ${f(v.fat)} g</span>`;
+function openMeal(meal, k) {
+  const m = MEALS.find((x) => x.id === meal), list = peekDay(k).meals[meal], s = sumEntries(list);
+  openSheet(m.name + dayTag(k, `${fmt(s.kcal)} kcal`), `
+    <div class="pm top">${macroLine(s, r0)}</div>
+    <div class="list">${list.map((e) => `<button class="entry" data-eid="${esc(e.id)}"><span>${esc(e.food.name)}<small>${esc(e.food.brand ? e.food.brand + ', ' : '')}${f1(e.grams)} g</small></span><b>${fmt(entryValues(e).kcal)} kcal</b></button>`).join('')}</div>
+    <button class="btn wide" id="mladd">Ajouter un aliment</button>
+    <button class="btn plain wide" id="mlkeep">Garder comme repas type</button>`);
+  const back = () => openMeal(meal, k);
+  $$('[data-eid]').forEach((b) => b.onclick = () => { const e = peekDay(k).meals[meal].find((x) => x.id === b.dataset.eid); if (e) openPortion(e.food, { entry: e, meal, date: k, back }); });
+  $('#mladd').onclick = () => openAdd(meal);
+  $('#mlkeep').onclick = () => openKeepCombo(refreshed(list), back);
+}
+function openSportList(k) {
+  const list = peekDay(k).sport, t = dayTotals(k);
+  openSheet('Sport' + dayTag(k), `
+    <p class="note">${fmt(t.sport)} kcal ${t.goal.addSport ? 'ajoutées à ton budget' : ': déjà dans ton maintien, donc pas ajoutées à ton budget'}.</p>
+    <div class="list">${list.map((s) => `<button class="entry" data-sid="${esc(s.id)}"><span>${esc(s.name)}<small>${s.steps ? `${fmt(s.steps)} pas, environ ${s.min} min` : s.min ? s.min + ' min' : 'saisie manuelle'}</small></span><b>${fmt(s.kcal)} kcal</b></button>`).join('')}</div>
+    <button class="btn wide" id="sladd">Ajouter du sport</button>`);
+  $$('[data-sid]').forEach((b) => b.onclick = () => openSport(peekDay(k).sport.find((s) => s.id === b.dataset.sid)));
+  $('#sladd').onclick = () => openSport();
 }
 
 // Fiche actuelle d'un aliment copié dans le journal (food.from = id du produit d'origine, quand il a été corrigé).
@@ -530,7 +604,7 @@ function closeSheet() {
   ses = null;
   $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true; $('#sheet').innerHTML = '';
   document.body.classList.remove('noscroll');
-  hiddenAt = 0; rollDay();
+  hiddenAt = 0; rollDay(); playJournal();
 }
 $('#sheet-backdrop').onclick = closeSheet;
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
@@ -615,7 +689,7 @@ let ses = null;
 function openAdd(meal) { ses = { meal, date: curDate, q: '', tab: 'recents', added: [], off: null }; showAdd(); }
 function showAdd() {
   const m = MEALS.find((x) => x.id === ses.meal);
-  openSheet(m.name + (ses.date === today() ? '' : ` <small>${esc(dateTitle(ses.date).toLowerCase())}</small>`), `
+  openSheet(m.name + dayTag(ses.date), `
     <form id="sform" class="searchbar"><label class="sfield">${icon('search')}<input id="sq" type="search" value="${esc(ses.q)}" placeholder="Aliment ou marque" autocomplete="off" enterkeyhint="search" aria-label="Chercher un aliment"></label><button type="button" class="scanbtn" id="scan" aria-label="Scanner un code-barres">${icon('scan')}</button></form>
     <div id="sres"></div>
     <div class="actions">
@@ -636,8 +710,8 @@ let shown = {}; // aliments affichés, par id
 function foodRow(f) {
   shown[f.id] = f;
   const g = S.qty[f.id], on = ses.added.some((a) => a.fid === f.id);
-  const brand = f.brand ? esc(f.brand) + ' · ' : '';
-  return `<div class="fr"><button class="t" data-food="${esc(f.id)}">${esc(f.name)}<small>${brand}${g ? `${f1(g)} g · ${fmt((f.kcal * g) / 100)} kcal` : `${fmt(f.kcal)} kcal / 100 g`}</small></button>${quickBtn(f, g, on)}</div>`;
+  const brand = f.brand ? esc(f.brand) + ', ' : '';
+  return `<div class="fr"><button class="t" data-food="${esc(f.id)}">${esc(f.name)}<small>${brand}${g ? `${f1(g)} g, ${fmt((f.kcal * g) / 100)} kcal` : `${fmt(f.kcal)} kcal pour 100 g`}</small></button>${quickBtn(f, g, on)}</div>`;
 }
 // Quantité déjà connue : « + » ajoute tout de suite. Sinon : la fiche s'ouvre pour choisir la quantité.
 function quickBtn(f, g, on) {
@@ -664,12 +738,12 @@ function paintAdd() {
     const list = S.favs.map((id) => S.foods[id]).filter(Boolean);
     body = list.length ? foodList(list) : '<p class="note center">Ouvre un aliment et touche l\'étoile : il restera ici.</p>';
   } else if (ses.tab === 'combos') {
-    body = S.combos.length ? `<div class="list">${S.combos.map((c) => `<div class="fr"><button class="t" data-combo="${esc(c.id)}">${esc(c.name)}<small>${plural(c.items.length, 'aliment')} · ${fmt(sumEntries(c.items).kcal)} kcal</small></button><button class="add" data-addcombo="${esc(c.id)}" aria-label="Ajouter ${esc(c.name)}">${icon('plus')}</button></div>`).join('')}</div>`
-      : '<p class="note center">Dans le journal, déplie un repas et touche « Garder comme repas type ».</p>';
+    body = S.combos.length ? `<div class="list">${S.combos.map((c) => `<div class="fr"><button class="t" data-combo="${esc(c.id)}">${esc(c.name)}<small>${plural(c.items.length, 'aliment')}, ${fmt(sumEntries(c.items).kcal)} kcal</small></button><button class="add" data-addcombo="${esc(c.id)}" aria-label="Ajouter ${esc(c.name)}">${icon('plus')}</button></div>`).join('')}</div>`
+      : '<p class="note center">Dans le journal, touche un repas déjà noté, puis « Garder comme repas type ».</p>';
   } else {
     const list = S.recents.map((id) => S.foods[id]).filter(Boolean).slice(0, 20);
     const prev = refreshed(peekDay(shiftDate(ses.date, -1)).meals[ses.meal]);
-    body = (prev.length && !ses.again ? `<div class="again"><div><b>${againLabel()}</b><small>${esc(prev.map((e) => e.food.name).join(', '))}</small><small>${fmt(sumEntries(prev).kcal)} kcal</small></div><button class="btn small" data-addprev>Tout ajouter</button></div>` : '')
+    body = (prev.length && !ses.again ? `<button class="again" data-addprev><b>${againLabel()}</b><small>${esc(prev.map((e) => e.food.name).join(', '))}</small><span>${fmt(sumEntries(prev).kcal)} kcal</span></button>` : '')
       + (list.length ? foodList(list) : '<p class="note center">Tape un aliment, ou scanne un code-barres.</p>');
   }
   box.innerHTML = segmented('seg-addtab', tabs, ses.tab) + body;
@@ -680,12 +754,15 @@ function againLabel() {
 }
 function paintBar() {
   const ids = ses.added.map((a) => a.id), list = peekDay(ses.date).meals[ses.meal].filter((e) => ids.includes(e.id));
-  const s = sumEntries(list), bar = $('#addbar');
+  const s = sumEntries(list), bar = $('#addbar'), t = dayTotals(ses.date), full = Math.max(t.kcal, t.budget, 1);
+  const before = $$('.core i', bar).map((i) => i.style.width);
   bar.hidden = !list.length;
   // La feuille cache le bandeau « Rien ne s'enregistre » : le dire aussi ici.
-  const text = $('#savebar').hidden ? `<b>${plural(list.length, 'aliment')} ajouté${list.length > 1 ? 's' : ''}</b><small>${fmt(s.kcal)} kcal · ${r0(s.prot)} g de protéines</small>`
+  const text = $('#savebar').hidden ? `<b>${plural(list.length, 'aliment')} ajouté${list.length > 1 ? 's' : ''}</b><small>${fmt(s.kcal)} kcal, ${r0(s.prot)} g de protéines</small>`
     : '<b class="overtxt">Pas enregistré</b><small>Touche Terminé, puis Sauvegarder en haut.</small>';
-  bar.innerHTML = `<div>${text}</div><button class="btn" id="adddone">Terminé</button>`;
+  // La journée en coupe : une bande par repas, la largeur totale vaut le budget.
+  bar.innerHTML = `<div class="core" aria-hidden="true">${MEALS.map((m) => `<i class="${m.id}" style="width:${((sumEntries(peekDay(ses.date).meals[m.id]).kcal / full) * 100).toFixed(1)}%"></i>`).join('')}</div><div>${text}</div><button class="btn" id="adddone">Terminé</button>`;
+  $$('.core i', bar).forEach((i, n) => { if (before[n] && before[n] !== i.style.width) move(i, [{ width: before[n] }, { width: i.style.width }], { duration: 240 }); });
   $('#adddone').onclick = closeSheet;
 }
 
@@ -735,10 +812,10 @@ function addMany(items) {
 }
 
 /* Repas types : S.combos = [{ id, name, items: [{ food, grams }] }] */
-function openKeepCombo(list) {
+function openKeepCombo(list, back) {
   openSheet('Garder ce repas', `
     <p class="note">${plural(list.length, 'aliment')}, ${fmt(sumEntries(list).kcal)} kcal. Tu le retrouveras dans « Mes repas » au moment d'ajouter.</p>
-    <form id="kf"><div class="list form"><label class="field"><span>Nom</span><input id="kname" required placeholder="Porridge du matin"></label></div><button class="btn wide">Garder</button></form>`);
+    <form id="kf"><div class="list form"><label class="field"><span>Nom</span><input id="kname" required placeholder="Porridge du matin"></label></div><button class="btn wide">Garder</button></form>`, { back });
   $('#kf').onsubmit = (e) => {
     e.preventDefault();
     const name = $('#kname').value.trim(); if (!name) return toast('Donne un nom à ce repas');
@@ -750,7 +827,7 @@ function openKeepCombo(list) {
 function openCombo(c) {
   openSheet(esc(c.name), `
     <div class="list">${c.items.map((x) => `<div class="entry"><span>${esc(x.food.name)}<small>${f1(x.grams)} g</small></span><b>${fmt(entryValues(x).kcal)} kcal</b></div>`).join('')}</div>
-    <button class="btn wide" id="cuse">Ajouter au repas · ${fmt(sumEntries(c.items).kcal)} kcal</button>
+    <button class="btn wide" id="cuse">Ajouter au repas, ${fmt(sumEntries(c.items).kcal)} kcal</button>
     <button class="btn plain danger wide" id="cdel">Supprimer ce repas type</button>`, { back: showAdd });
   $('#cuse').onclick = () => { showAdd(); addMany(c.items); };
   $('#cdel').onclick = () => {
@@ -957,8 +1034,8 @@ function openPasteClaude(meal) {
     parsed = parseClaude($('#ctext').value);
     const { items, bad } = parsed;
     const tot = items.reduce((a, x) => ({ kcal: a.kcal + x.kcal, prot: a.prot + x.prot, carbs: a.carbs + x.carbs, fat: a.fat + x.fat }), { kcal: 0, prot: 0, carbs: 0, fat: 0 });
-    $('#cprev').innerHTML = (items.length ? `<div class="list">${items.map((x) => `<div class="entry"><span>${esc(x.name)}<small>${f1(x.grams)} g · P ${f1(x.prot)} · G ${f1(x.carbs)} · L ${f1(x.fat)}</small></span><b>${fmt(x.kcal)} kcal</b></div>`).join('')}</div>
-      <p class="note"><b>Total ${fmt(tot.kcal)} kcal</b> · P ${r0(tot.prot)} g · G ${r0(tot.carbs)} g · L ${r0(tot.fat)} g</p>` : '')
+    $('#cprev').innerHTML = (items.length ? `<div class="list">${items.map((x) => `<div class="entry"><span>${esc(x.name)}<small>${f1(x.grams)} g, P ${f1(x.prot)}, G ${f1(x.carbs)}, L ${f1(x.fat)}</small></span><b>${fmt(x.kcal)} kcal</b></div>`).join('')}</div>
+      <p class="note"><b>Total ${fmt(tot.kcal)} kcal</b>, P ${r0(tot.prot)} g, G ${r0(tot.carbs)} g, L ${r0(tot.fat)} g</p>` : '')
       + (bad.length ? `<p class="note">${bad.length} ligne${bad.length > 1 ? 's' : ''} non reconnue${bad.length > 1 ? 's' : ''} : ${bad.map(esc).join(' ; ')}</p>` : '');
     $('#cadd').disabled = !items.length;
     $('#cadd').textContent = items.length ? `Ajouter ${items.length} aliment${items.length > 1 ? 's' : ''} au journal` : 'Ajouter au journal';
@@ -1003,12 +1080,12 @@ function openPortion(food, o = {}) {
   let grams = entry ? entry.grams : last || food.serving || 100;
   let mealSel = meal;
   const chips = [], seen = new Set();
-  [[last, 'Dernière fois · '], [food.serving, '1 portion · '], [50, ''], [100, ''], [150, ''], [200, '']].forEach(([g, l]) => {
+  [[last, 'Dernière fois, '], [food.serving, '1 portion, '], [50, ''], [100, ''], [150, ''], [200, '']].forEach(([g, l]) => {
     if (g && !seen.has(r1(g))) { seen.add(r1(g)); chips.push(`<button class="chip" data-g="${g}">${l}${f1(g)} g</button>`); }
   });
   const known = !!S.foods[food.id], mine = food.id.startsWith('me:');
   const sh = openSheet(esc(food.name), `
-    <div class="fav"><p class="note">${food.brand ? esc(food.brand) + ' · ' : ''}${fmt(food.kcal)} kcal / 100 g · ${esc(food.source || '')}</p><button class="star" id="pfav" aria-label="Favori" aria-pressed="false">${icon('star')}</button></div>
+    <div class="fav"><p class="note">${food.brand ? esc(food.brand) + ', ' : ''}${fmt(food.kcal)} kcal pour 100 g${food.source ? `<br>Source : ${esc(food.source)}` : ''}</p><button class="star" id="pfav" aria-label="Favori" aria-pressed="false">${icon('star')}</button></div>
     ${food.partial ? '<p class="warn">Il manque des valeurs sur cette fiche (protéines, glucides ou lipides) : elles comptent pour 0. Avec l\'étiquette sous la main, touche « Corriger les valeurs ».</p>' : ''}
     <div class="hero small"><b id="pk"></b><span>kcal</span></div>
     <div class="pm" id="pm"></div>
@@ -1022,7 +1099,7 @@ function openPortion(food, o = {}) {
   const upd = () => {
     const k = grams / 100;
     $('#pk').textContent = fmt(food.kcal * k);
-    $('#pm').innerHTML = `<span><i class="dot p"></i>Prot. ${f1(food.prot * k)} g</span><span><i class="dot c"></i>Gluc. ${f1(food.carbs * k)} g</span><span><i class="dot f"></i>Lip. ${f1(food.fat * k)} g</span>`;
+    $('#pm').innerHTML = macroLine(entryValues({ food, grams }), f1);
   };
   const star = () => { const on = S.favs.includes(food.id); $('#pfav').classList.toggle('on', on); $('#pfav').setAttribute('aria-pressed', on); };
   upd(); star();
@@ -1053,7 +1130,7 @@ function openPortion(food, o = {}) {
   });
   $('#pedit').onclick = () => {
     const now = cardOf(food), changed = ['kcal', 'prot', 'carbs', 'fat'].some((n) => r1(now[n]) !== r1(food[n]));
-    openCreateFood(now, { ...o, changed, back: () => openPortion(food, o), done: o.back || null });
+    openCreateFood(now, { ...o, changed, back: () => openPortion(food, o), done: entry ? null : o.back || null }); // fiche corrigée depuis le journal : pas de retour, il reste à toucher « Mettre à jour »
   };
   $('#pforget') && ($('#pforget').onclick = () => {
     const undo = deleteFood(food); showAdd();
@@ -1191,102 +1268,144 @@ function renderResume() {
   const over = base.filter((v) => v.kcal > v.budget).length, reached = base.filter((v) => v.prot >= v.goal.prot - 0.5).length;
   const sport = vals.flatMap((v) => peekDay(v.k).sport), walks = sport.filter(isWalk).length, sessions = sport.length - walks;
   let streak = 0; { let k = end; if (!dayTotals(k).kcal) k = shiftDate(k, -1); while (dayTotals(k).kcal > 0) { streak++; k = shiftDate(k, -1); } }
-  const range = `${frDate(vals[0].k, { day: 'numeric', month: 'long' })} au ${frDate(end, { day: 'numeric', month: 'long' })}`;
+  const shortDate = (k, o = {}) => frDate(k, { day: 'numeric', month: 'short', ...o });
+  const range = `${vals[0].k.slice(0, 7) === end.slice(0, 7) ? parseKey(vals[0].k).getDate() : shortDate(vals[0].k)} au ${shortDate(end)}`;
+  const average = mean(base, (v) => v.kcal), days = base.length > 1 ? `${base.length} jours notés` : '1 jour noté';
   $('#app').innerHTML = `
-    <header class="largetitle"><div><small>${range}</small><h1>Résumé</h1></div><div class="navbtns">${askBtn()}</div></header>
-    ${segmented('seg-period', Object.entries(PERIODS).map(([v, x]) => [v, x[1]]), period)}
-    ${weightCard(vals[0].k)}
-    <section class="card">
-      <h2 class="ct">Calories par jour${past.length ? ', sans aujourd\'hui' : ''}</h2>
-      ${base.length ? `<div class="k"><b class="big">${fmt(mean(base, (v) => v.kcal))}</b><small>en moyenne, objectif actuel ${fmt(g.kcal)}</small></div>
-      ${calBars(vals)}
-      <p class="ctnote">${over ? `${plural(over, 'jour')} au-dessus du budget, sur ${base.length > 1 ? base.length + ' jours notés' : '1 jour noté'}` : `Aucun jour au-dessus du budget, sur ${base.length > 1 ? base.length + ' jours notés' : '1 jour noté'}`}. Trait : budget du jour.</p>`
-    : '<p class="ctnote">Rien de noté sur cette période.</p>'}
+    <header class="head"><h1><b>Résumé</b> ${range}</h1><nav>${askBtn()}</nav></header>
+    <section class="block">
+      ${segmented('seg-period', Object.entries(PERIODS).map(([v, x]) => [v, x[1]]), period)}
+      ${base.length ? `<div class="big">${bigNumber(average)}<p><b>kcal par jour</b>en moyenne${!past.length ? '<br>aujourd\'hui seulement' : logged.length > past.length ? '<br>sans aujourd\'hui' : ''}<br>objectif ${fmt(g.kcal)}</p></div>
+      <p class="verdict">${over ? plural(over, 'jour') : 'Aucun jour'} au-dessus du budget, sur ${days}</p>` : '<p class="verdict">Rien de noté sur cette période.</p>'}
     </section>
-    <div class="kpis">
-      <section class="card kpi"><h2 class="ct">Protéines</h2>${base.length ? `<b>${r0(mean(base, (v) => v.prot))} g</b><small>par jour, cible ${g.prot} g<br>atteinte ${reached} jour${reached > 1 ? 's' : ''} sur ${base.length}</small>` : '<small>Rien de noté</small>'}</section>
-      <section class="card kpi"><h2 class="ct">Séances</h2><b>${period === 'week' ? `${sessions} sur 3` : sessions}</b><small>${period === 'week' ? 'sur 7 jours' : `soit ${f1((sessions * 7) / n)} par semaine`}<br>${walks ? `${plural(walks, 'marche')} à part` : 'marches non comptées'}</small></section>
-      <section class="card kpi wide"><h2 class="ct">Régularité</h2><b>${streak}<span>/14</span></b><small>${streak > 1 ? 'jours notés' : 'jour noté'} d'affilée · défi des 14 jours</small><div class="mbar"><i class="p" style="width:${Math.min(streak / 14, 1) * 100}%"></i></div></section>
-    </div>`;
-  $$('#seg-period button').forEach((b) => b.onclick = () => { period = b.dataset.v; render(); });
+    ${base.length ? relief(vals) : ''}
+    <div class="base">${base.length ? reliefAxis(vals) : ''}${weightCurve(vals[0].k)}</div>
+    <section class="stat"><div><h2>Protéines</h2>${base.length ? `<strong>${r0(mean(base, (v) => v.prot))} g</strong>` : ''}</div><small>${base.length ? `par jour, cible ${g.prot} g, atteinte ${plural(reached, 'jour')} sur ${base.length}` : 'Rien de noté'}</small>
+      <div class="mbar"><i style="width:${g.prot > 0 ? Math.min((mean(base, (v) => v.prot) / g.prot) * 100, 100) : 0}%"></i></div></section>
+    <section class="stat"><div><h2>Séances</h2><strong>${period === 'week' ? `${sessions} <small>sur 3</small>` : sessions}</strong></div><small>${period === 'week' ? 'sur 7 jours' : `soit ${f1((sessions * 7) / n)} par semaine`}, ${walks ? `${plural(walks, 'marche')} à part` : 'marches non comptées'}</small>${period === 'week' ? pips(sessions, 3) : ''}</section>
+    <section class="stat"><div><h2>Régularité</h2><strong>${streak} <small>sur 14</small></strong></div><small>${streak > 1 ? 'jours notés' : 'jour noté'} d'affilée, défi des 14 jours</small>${pips(streak, 14)}</section>
+    <div class="end"></div>`;
+  $$('#seg-period button').forEach((b) => b.onclick = () => { period = b.dataset.v; seenAverage = average; render(); });
+  $$('[data-goday]').forEach((b) => b.onclick = () => { curDate = b.dataset.goday; showTab('journal'); });
   $('#wmore').onclick = () => openWeight();
-}
-
-// 7 ou 30 barres par jour ; sur 3 mois, une barre par semaine (moyenne des jours notés, sans aujourd'hui).
-function calBars(vals) {
-  const end = today();
-  let cols;
-  if (period === 'quarter') {
-    cols = [...Array(13)].map((_, i) => {
-      const w = vals.slice(i * 7, i * 7 + 7), l = w.filter((v) => v.kcal > 0 && v.k !== end);
-      return { kcal: mean(l, (v) => v.kcal), budget: mean(l.length ? l : w, (v) => v.budget), label: i % 4 === 1 ? frDate(w[0].k, { day: 'numeric', month: 'numeric' }) : '' };
-    });
-  } else {
-    cols = vals.map((v, i) => ({ kcal: v.kcal, budget: v.budget, now: v.k === end,
-      label: period === 'week' ? frDate(v.k, { weekday: 'narrow' }) : i % 7 === 3 ? frDate(v.k, { day: 'numeric', month: 'numeric' }) : '' }));
+  // À l'ouverture et au changement de période : le paysage se découvre de gauche à droite, dans le sens du temps.
+  if (seen !== 'resume' || seenAverage !== null) {
+    move($('.relief svg'), [{ clipPath: 'inset(-4px 100% 0 0)' }, { clipPath: 'inset(-4px 0 0 0)' }], { duration: 460 });
+    if (base.length) countTo($('.big .n'), seenAverage || 0, average, 400);
+    seen = 'resume'; seenAverage = null;
   }
-  const max = Math.max(...cols.map((c) => Math.max(c.kcal, c.budget))) * 1.04;
-  const pc = (x) => ((x / max) * 100).toFixed(1);
-  return `<div class="bars ${period}" role="img" aria-label="Calories comparées au budget">${cols.map((c) => `<div class="bcol ${c.now ? 'now' : c.kcal > c.budget ? 'over' : ''}"><div class="btrack"><i style="height:${pc(c.kcal)}%"></i><em style="bottom:${pc(c.budget)}%"></em></div><small>${c.label}</small></div>`).join('')}</div>`;
+}
+let seenAverage = null; // moyenne affichée juste avant de changer de période
+const pips = (n, of) => `<div class="pips" aria-hidden="true">${[...Array(of)].map((_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</div>`;
+
+// 7 ou 30 jours ; sur 3 mois, une valeur par semaine (moyenne des jours notés, sans aujourd'hui).
+function reliefDays(vals) {
+  const end = today(), withMeals = vals.map((v) => ({ ...v, meals: MEALS.map((m) => sumEntries(peekDay(v.k).meals[m.id]).kcal) }));
+  if (period !== 'quarter') return withMeals.map((v) => ({ ...v, running: v.k === end }));
+  return [...Array(13)].map((_, i) => {
+    const w = withMeals.slice(i * 7, i * 7 + 7), l = w.filter((v) => v.kcal > 0 && v.k !== end);
+    return { k: w[0].k, kcal: mean(l, (v) => v.kcal), budget: mean(l.length ? l : w, (v) => v.budget), meals: MEALS.map((_, x) => mean(l, (v) => v.meals[x])) };
+  });
+}
+// Courbe qui passe exactement par chaque valeur, sans jamais la dépasser entre deux jours.
+function smooth(p) {
+  const n = p.length, slope = p.slice(1).map((q, i) => (q[1] - p[i][1]) / (q[0] - p[i][0]));
+  const m = p.map((_, i) => (i === 0 || i === n - 1 || slope[i - 1] * slope[i] <= 0 ? 0 : (2 * slope[i - 1] * slope[i]) / (slope[i - 1] + slope[i])));
+  return p.slice(1).map((q, i) => { const h = (q[0] - p[i][0]) / 3; return `C${[p[i][0] + h, p[i][1] + m[i] * h, q[0] - h, q[1] - m[i + 1] * h, q[0], q[1]].map((v) => v.toFixed(1)).join(' ')}`; }).join('');
+}
+// Le paysage de la période : les 4 repas empilés, le trait du budget, et la part en trop hachurée.
+function relief(vals) {
+  const W = 393, H = 196, cols = reliefDays(vals), L = W / cols.length;
+  const max = Math.max(...cols.map((c) => Math.max(c.kcal, c.budget)), 1) * 1.03, y = (v) => H - (Math.max(v, 0) / max) * H;
+  const runs = []; let run = null, id = 0; // suites de jours notés : un jour vide coupe le paysage, le jour en cours est à part
+  cols.forEach((c, i) => {
+    if (!(c.kcal > 0)) { run = null; return; }
+    if (!run || c.running) runs.push(run = { days: [], running: c.running });
+    run.days.push([c, i]);
+  });
+  const shape = (days, x) => {
+    const p = days.map(([c, i]) => [(i + 0.5) * L, y(c.meals.slice(0, x + 1).reduce((a, b) => a + b, 0))]), x0 = p[0][0] - L / 2, x1 = p[p.length - 1][0] + L / 2;
+    const line = `M${x0.toFixed(1)} ${p[0][1].toFixed(1)}H${p[0][0].toFixed(1)}${smooth(p)}H${x1.toFixed(1)}`;
+    return { line, area: `${line}V${H + 1}H${x0.toFixed(1)}Z` };
+  };
+  const layers = runs.map((r) => `<g class="${r.running ? 'running' : ''}">${[3, 2, 1, 0].map((x) => {
+    const s = shape(r.days, x), clip = `rc${id++}`;
+    return `<g class="${MEALS[x].id}"><path fill="var(--c)" d="${s.area}"/>${r.running ? '' : `<clipPath id="${clip}"><path d="${s.area}"/></clipPath><g clip-path="url(#${clip})"><g class="niv">${[1, 2, 3, 4, 5, 6].map((q) => `<path d="${s.line}" transform="translate(0 ${q * 13})"/>`).join('')}</g></g>`}</g>`;
+  }).join('')}</g>`).join('');
+  const excess = runs.map((r) => {
+    const days = r.days.filter(([c]) => c.kcal > c.budget), clip = `rc${id++}`;
+    return days.length ? `<clipPath id="${clip}"><path d="${shape(r.days, 3).area}"/></clipPath><g clip-path="url(#${clip})">${days.map(([c, i]) => `<rect x="${(i * L).toFixed(1)}" y="0" width="${L.toFixed(1)}" height="${y(c.budget).toFixed(1)}" fill="url(#hatch)"/>`).join('')}</g>` : '';
+  }).join('');
+  const inset = period === 'week' ? 3 : 0;
+  const says = period === 'week' ? cols.map((c) => `${frDate(c.k, { weekday: 'long' })} ${c.kcal ? fmt(c.kcal) + ' sur ' + fmt(c.budget) : 'rien de noté'}`).join(', ') : period === 'month' ? 'jour par jour' : 'moyenne par semaine';
+  return `<div class="legend">${MEALS.map((m) => `<span class="${m.id}"><i></i>${m.name}</span>`).join('')}<span><i class="bud"></i>Budget</span></div>
+    <div class="relief" role="img" aria-label="Calories comparées au budget : ${esc(says)}"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <defs><pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2.5" height="8" fill="var(--alert)"/></pattern></defs>
+      ${cols.map((c, i) => (c.kcal > 0 ? '' : `<path class="none" d="M${(i * L + 2).toFixed(1)} ${H - 1}h${(L - 4).toFixed(1)}"/>`)).join('')}${layers}${excess}
+      <path class="budget" d="${cols.map((c, i) => `M${(i * L + inset).toFixed(1)} ${y(c.budget).toFixed(1)}h${(L - 2 * inset).toFixed(1)}`).join('')}"/></svg></div>`;
+}
+// Sous le paysage : les jours de la semaine s'ouvrent dans le Journal ; sinon quelques dates repères.
+function reliefAxis(vals) {
+  const n = period === 'quarter' ? 13 : vals.length;
+  const marks = period === 'week'
+    ? vals.map((v) => `<button data-goday="${v.k}" class="${v.k === today() ? 'tod' : ''}" aria-label="Voir ${esc(dateSub(v.k).toLowerCase())}">${frDate(v.k, { weekday: 'narrow' })}</button>`)
+    : [...Array(n)].map((_, i) => ((period === 'month' ? i % 7 === 3 : i % 4 === 1) ? `<span style="grid-column:${i + 1}">${frDate(vals[period === 'month' ? i : i * 7].k, { day: 'numeric', month: 'numeric' })}</span>` : ''));
+  return `<div class="axis" style="grid-template-columns:repeat(${n},minmax(0,1fr))">${marks.join('')}</div>`;
 }
 
 // Courbe de poids : pesées de la période, plus la dernière d'avant comme point de départ.
-function weightCard(from) {
+function weightCurve(from) {
   const all = sortedWeights(), inside = all.filter((x) => x.date >= from), before = all.filter((x) => x.date < from).slice(-1);
   const pts = before.concat(inside), last = pts[pts.length - 1];
-  const button = `<button class="textbtn" id="wmore">${all.length ? 'Voir et noter mes pesées' : 'Noter mon poids'}</button>`;
-  if (!last) return `<section class="card"><h2 class="ct">Poids</h2><p class="ctnote">Aucune pesée. Une fois par semaine, le matin, suffit pour voir la tendance.</p>${button}</section>`;
+  const button = `<button id="wmore">${all.length ? 'Voir et noter mes pesées' : 'Noter mon poids'}</button>`;
+  if (!last) return `<section class="weight"><h2>Poids</h2><p>Aucune pesée. Une fois par semaine, le matin, suffit pour voir la tendance.</p>${button}</section>`;
   const first = pts[0], diff = r1(last.kg - first.kg), d = (k) => frDate(k, { day: 'numeric', month: 'short' });
   const text = pts.length < 2 ? 'Encore une pesée pour voir la tendance' : `${diff === 0 ? 'Stable' : `${f1(Math.abs(diff))} kg de ${diff < 0 ? 'moins' : 'plus'}`} depuis le ${d(first.date)}`;
   let chart = '';
   if (pts.length > 1) {
-    const W = 326, H = 104, x0 = parseKey(first.date), span = parseKey(last.date) - x0, kgs = pts.map((p) => p.kg);
+    const x0 = parseKey(first.date), span = parseKey(last.date) - x0, kgs = pts.map((p) => p.kg);
     const mid = (Math.max(...kgs) + Math.min(...kgs)) / 2, half = Math.max(0.5, (Math.max(...kgs) - Math.min(...kgs)) / 2);
-    const X = (p) => (8 + ((parseKey(p.date) - x0) / span) * (W - 16)).toFixed(1), Y = (p) => (50 - ((p.kg - mid) / half) * 26).toFixed(1);
-    const dot = (p) => `<circle cx="${X(p)}" cy="${Y(p)}" r="4.5" fill="var(--brand)" stroke="var(--white)" stroke-width="2"/>`;
-    chart = `<svg class="wchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Courbe de poids, ${esc(text)}">
-      <line x1="8" x2="${W - 8}" y1="84" y2="84" stroke="var(--sand-2)"/>
-      <polyline fill="none" stroke="var(--brand)" stroke-width="2" stroke-linejoin="round" points="${pts.map((p) => X(p) + ',' + Y(p)).join(' ')}"/>${dot(first)}${dot(last)}
-      <text x="4" y="${+Y(first) + (first.kg >= mid ? -10 : 20)}">${f1(first.kg)} kg</text><text x="8" y="100">${d(first.date)}</text><text x="${W - 8}" y="100" text-anchor="end">${d(last.date)}</text></svg>`;
+    const X = (p) => (6 + ((parseKey(p.date) - x0) / span) * 349).toFixed(1), Y = (p) => (32 - ((p.kg - mid) / half) * 16).toFixed(1);
+    const dot = (p) => `<circle cx="${X(p)}" cy="${Y(p)}" r="5.5"/>`;
+    chart = `<svg viewBox="0 0 361 88" role="img" aria-label="Courbe de poids, ${esc(text)}"><polyline points="${pts.map((p) => X(p) + ',' + Y(p)).join(' ')}"/>${dot(first)}${dot(last)}
+      <text x="0" y="${+Y(first) + (first.kg >= mid ? -11 : 21)}">${f1(first.kg)} kg</text><text x="0" y="84">${d(first.date)}</text><text x="361" y="84" text-anchor="end">${d(last.date)}</text></svg>`;
   }
-  return `<section class="card"><h2 class="ct">Poids</h2><div class="k"><b class="big">${f1(last.kg)} kg</b><small>${text}</small></div>${chart}${button}</section>`;
+  return `<section class="weight"><div><h2>Poids</h2><strong>${f1(last.kg)} kg</strong></div><p>${text}</p>${chart}${button}</section>`;
 }
 
 /* ============ Profil ============ */
-const setRow = (id, label, value) => `<button class="row link" data-set="${id}"><span>${label}</span><span class="val">${value}${icon('chev')}</span></button>`;
+const setRow = (attr, label, value) => `<button class="set" ${attr}><span>${label}</span><span>${value}${icon('chev')}</span></button>`;
 const GOAL_SHORT = { lose: 'Perdre du poids', recomp: 'Gras en moins, muscle en plus', maintain: 'Maintenir', gain: 'Prendre du muscle' };
 
 function renderProfil() {
   const p = S.profile, t = targets();
+  const gap = Math.abs(p.delta), backup = S.lastBackup ? frDate(S.lastBackup, { day: 'numeric', month: 'short' }) : 'jamais';
+  const mine = (id, label, value) => `<button data-set="${id}"><small>${label}</small>${value}</button>`;
   $('#app').innerHTML = `
-    <header class="largetitle"><div><small>${GOAL_SHORT[p.goal]}</small><h1>Profil</h1></div><div class="navbtns">${askBtn()}</div></header>
-    ${backupDue() ? `<div class="again"><div><b>${S.lastBackup ? 'Sauvegarde ancienne' : 'Aucune sauvegarde'}</b><small>${S.lastBackup ? `Dernière : ${esc(dateSub(S.lastBackup).toLowerCase())}.` : 'Téléphone perdu ou app supprimée = journal perdu.'}</small></div><button class="btn small" data-backup>Sauvegarder</button></div>` : ''}
-    <h2 class="section">Mon plan : ${fmt(t.kcal)} kcal par jour</h2>
-    <div class="list">
-      ${setRow('goal', 'Objectif', GOAL_SHORT[p.goal])}
-      ${setRow('maint', 'Maintien', fmt(t.maint) + ' kcal')}
-      ${p.goal === 'maintain' ? '' : setRow('delta', deltaLabel(p.goal), fmt(Math.abs(p.delta)) + ' kcal')}
-      ${setRow('prot', 'Protéines', `${t.prot} g (${f1(p.protPerKg)} g/kg)`)}
-    </div>
-    <p class="note">Glucides ${t.carbs} g, lipides ${t.fat} g. Tes jours passés gardent l'objectif qu'ils avaient.</p>
+    <header class="head"><h1><b>Profil</b></h1><nav>${askBtn()}</nav></header>
+    ${backupDue() ? `<div class="due"><span><b>${S.lastBackup ? 'Sauvegarde ancienne' : 'Aucune sauvegarde'}</b>${S.lastBackup ? `Dernière : ${esc(dateSub(S.lastBackup).toLowerCase())}.` : 'Téléphone perdu ou app supprimée = journal perdu.'}</span><button class="btn small" data-backup>Sauvegarder</button></div>` : ''}
+    <section class="block">
+      <button class="goal" data-set="goal"><span>Objectif</span><b>${GOAL_SHORT[p.goal]}${icon('chev')}</b></button>
+      <div class="big">${bigNumber(t.kcal)}<p><b>kcal par jour</b>${p.delta ? `${fmt(t.maint)} ${p.delta < 0 ? '−' : '+'} ${fmt(gap)}` : 'ton maintien'}</p></div>
+    </section>
+    <button class="set sum" data-set="maint"><span>Maintien<small>ce que tu dépenses en une journée</small></span><span>${fmt(t.maint)} kcal${icon('chev')}</span></button>
+    ${p.goal === 'gain' ? `<button class="set sum" data-set="delta"><span>Surplus<small>ce que tu manges en plus</small></span><span>${fmt(gap)} kcal${icon('chev')}</span></button>` : ''}
+    ${planHills(p, t)}
+    <div class="base me">${mine('weight', 'Poids', f1(currentWeight()) + ' kg')}${mine('body', 'Âge', p.age + ' ans')}${mine('body', 'Taille', p.height + ' cm')}${mine('body', 'Sexe', p.sex === 'm' ? 'Homme' : 'Femme')}</div>
     ${belowBmrWarning(t)}
-    <h2 class="section">Moi</h2>
-    <div class="list">
-      ${setRow('weight', 'Poids', f1(currentWeight()) + ' kg')}
-      ${setRow('body', 'Âge', p.age + ' ans')}
-      ${setRow('body', 'Taille', p.height + ' cm')}
-      ${setRow('body', 'Sexe', p.sex === 'm' ? 'Homme' : 'Femme')}
-    </div>
-    <h2 class="section">App</h2>
-    <div class="list">
-      <div class="row"><span>Apparence</span>${segmented('seg-theme', [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']], savedTheme() || 'auto')}</div>
-      <button class="row link" data-backup><span>Sauvegarder mes données</span><span class="val">${S.lastBackup ? frDate(S.lastBackup, { day: 'numeric', month: 'short' }) : 'Jamais'}${icon('chev')}</span></button>
-      <label class="row link"><span>Restaurer une sauvegarde</span>${icon('chev')}<input type="file" id="imp" accept="application/json,.json" hidden></label>
-      ${rescueCopies().length ? `<button class="row link" data-rescue><span>Envoyer la copie de secours</span>${icon('chev')}</button>` : ''}
-      <button class="row link" id="redo"><span>Refaire le questionnaire</span>${icon('chev')}</button>
-    </div>
+    <p class="note">Tes jours passés gardent l'objectif qu'ils avaient.</p>
+    <div class="set" style="margin-top:8px"><span>Apparence</span>${segmented('seg-theme', [['auto', 'Auto'], ['light', 'Clair'], ['dark', 'Sombre']], savedTheme() || 'auto')}</div>
+    ${setRow('data-backup', 'Sauvegarder mes données', backup)}
+    <label class="set"><span>Restaurer une sauvegarde</span><span>${icon('chev')}</span><input type="file" id="imp" accept="application/json,.json" hidden></label>
+    ${rescueCopies().length ? setRow('data-rescue', 'Envoyer la copie de secours', '') : ''}
+    ${setRow('id="redo"', 'Refaire le questionnaire', '')}
     <p class="note">Tes données sont uniquement sur ce téléphone.</p>
-    <p class="note center">Aliments de base : Base de données suisse des valeurs nutritives V 7.1 (OSAV) · Produits : Open Food Facts (ODbL) · Sport : Compendium of Physical Activities · Protéines : ISSN 2017</p>`;
+    <p class="note">Aliments de base : Base de données suisse des valeurs nutritives V 7.1 (OSAV). Produits : Open Food Facts (ODbL). Sport : Compendium of Physical Activities. Protéines : ISSN 2017.</p>
+    <div class="end"></div>`;
+  if (seen !== 'profil') { // à l'ouverture seulement
+    $$('.plan .hill').forEach((x, i) => move(x, [{ height: 0, opacity: 0 }, { height: x.style.height, opacity: 1 }], { duration: 340, delay: i * 40 }));
+    drawLines($$('.plan .lines path'), 520, 120); countTo($('.big .n'), t.maint, t.kcal, 420); seen = 'profil';
+  }
   $$('[data-set]').forEach((b) => b.onclick = () => SETTINGS[b.dataset.set]());
   $$('[data-backup]').forEach((b) => b.onclick = exportBackup);
   $$('#seg-theme button').forEach((b) => b.onclick = () => { setTheme(b.dataset.v); render(); });
@@ -1296,6 +1415,16 @@ function renderProfil() {
     ob = Object.assign(freshOb(), { prev: p, goal: p.goal, sex: p.sex, age: p.age, height: p.height, weight: r1(currentWeight()), activity: p.activity, maintMode: p.maintMode, maintManual: p.maintManual || '', sportIncluded: !p.addSport, deficit: Math.abs(p.delta) });
     S.profile = null; render(); window.scrollTo(0, 0);
   };
+}
+// L'objectif en coupe : l'épaisseur de chaque couche suit ses kcal. Le déficit reste vide, en pointillé.
+function planHills(p, t) {
+  const kcal = { breakfast: t.prot * 4, lunch: t.carbs * 4, dinner: t.fat * 9 }, scale = 316 / Math.max(t.maint, kcal.breakfast + kcal.lunch + kcal.dinner, 1);
+  const layer = (id, i, name, detail, value, set) => {
+    const pad = i ? OVERLAP : 0, h = Math.max(48 + pad, kcal[id] * scale);
+    return `<section class="hill full ${id}" style="height:${h.toFixed(1)}px;padding-bottom:${pad}px;z-index:${4 - i}">${hillArt(id, h)}${set ? `<button class="all" data-set="${set}" aria-label="Régler : ${name}, ${value}"></button>` : ''}<div class="txt"><b>${name}</b><small>${fmt(kcal[id])} kcal, ${detail}</small></div><span class="v">${value}</span>${set ? icon('chev') : '<i class="gap"></i>'}</section>`;
+  };
+  const deficit = p.goal === 'lose' || p.goal === 'recomp' ? `<section class="hill snack" style="height:${Math.max(50 + OVERLAP, Math.abs(p.delta) * scale + OVERLAP).toFixed(1)}px;padding-bottom:${OVERLAP}px"><button class="all" data-set="delta" aria-label="Régler le déficit"></button><div class="txt"><b>Déficit</b></div><span class="v">${fmt(Math.abs(p.delta))} kcal</span>${icon('chev')}</section>` : '';
+  return `<div class="hills plan"${deficit ? '' : ' style="margin-top:34px"'}>${layer('breakfast', 0, 'Protéines', `${f1(p.protPerKg)} g par kilo`, `${t.prot} g`, 'prot')}${layer('lunch', 1, 'Glucides', 'le reste', `${t.carbs} g`)}${layer('dinner', 2, 'Lipides', '30 % de l\'objectif', `${t.fat} g`)}${deficit}</div>`;
 }
 // Applique un réglage, retient l'objectif du jour et ferme la feuille.
 function applyProfile(change) {
@@ -1460,7 +1589,7 @@ function openAsk() {
   const sh = openSheet('Demander à Claude', `
     <p class="note">Gratuit : l'app copie tes chiffres et ta question, puis ouvre Claude. Tu n'as plus qu'à coller.</p>
     <div class="list form"><textarea id="askq" rows="3" placeholder="Ta question…"></textarea></div>
-    <div class="chips">${ASK_IDEAS.map((q, i) => `<button class="chip" data-idea="${i}">${esc(q)}</button>`).join('')}</div>
+    <div class="chips">${ASK_IDEAS.map((q, i) => `<button class="chip" data-idea="${i}">${esc(q).replace(' ?', '&nbsp;?')}</button>`).join('')}</div>
     <button class="btn wide" id="askgo">${icon('copy')}&nbsp;Copier et ouvrir Claude</button>
     <details class="peek"><summary>Voir ce qui sera copié</summary><pre id="askpre"></pre></details>
     <p class="note">Rien n'est envoyé automatiquement. Le texte ne contient ni ton nom ni ton e-mail.</p>`);

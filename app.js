@@ -105,7 +105,7 @@ function toast(msg, undo) {
   if (justFailed) { msg = 'Pas enregistré sur le téléphone'; undo = null; }
   t.innerHTML = `<span>${esc(msg)}</span>${undo ? '<button type="button">Annuler</button>' : ''}`;
   t.hidden = false;
-  if (undo) t.querySelector('button').onclick = () => { t.hidden = true; undo(); };
+  if (undo) t.querySelector('button').onclick = () => { t.hidden = true; undo(); if (sheetRedraw) sheetRedraw(); };
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), undo ? 6000 : 2400);
 }
 
@@ -540,22 +540,24 @@ const dayTag = (k, more = '') => { const t = [k === today() ? '' : esc(dateTitle
 const macroLine = (v, f) => `<span><i class="dot p"></i>Protéines ${f(v.prot)} g</span><span><i class="dot c"></i>Glucides ${f(v.carbs)} g</span><span><i class="dot f"></i>Lipides ${f(v.fat)} g</span>`;
 function openMeal(meal, k) {
   const m = MEALS.find((x) => x.id === meal), list = peekDay(k).meals[meal], s = sumEntries(list);
+  const back = () => openMeal(meal, k);
+  if (!list.length) return closeSheet(); // « Annuler » a retiré tout ce qu'il y avait
   openSheet(m.name + dayTag(k, `${fmt(s.kcal)} kcal`), `
     <div class="pm top">${macroLine(s, r0)}</div>
     <div class="list">${list.map((e) => `<button class="entry" data-eid="${esc(e.id)}"><span>${esc(e.food.name)}<small>${esc(e.food.brand ? e.food.brand + ', ' : '')}${f1(e.grams)} g</small></span><b>${fmt(entryValues(e).kcal)} kcal</b></button>`).join('')}</div>
     <button class="btn wide" id="mladd">Ajouter un aliment</button>
-    <button class="btn plain wide" id="mlkeep">Garder comme repas type</button>`);
-  const back = () => openMeal(meal, k);
+    <button class="btn plain wide" id="mlkeep">Garder comme repas type</button>`, { redraw: back });
   $$('[data-eid]').forEach((b) => b.onclick = () => { const e = peekDay(k).meals[meal].find((x) => x.id === b.dataset.eid); if (e) openPortion(e.food, { entry: e, meal, date: k, back }); });
   $('#mladd').onclick = () => openAdd(meal);
   $('#mlkeep').onclick = () => openKeepCombo(refreshed(list), back);
 }
 function openSportList(k) {
   const list = peekDay(k).sport, t = dayTotals(k);
+  if (!list.length) return closeSheet();
   openSheet('Sport' + dayTag(k), `
     <p class="note">${fmt(t.sport)} kcal ${t.goal.addSport ? 'ajoutées à ton budget' : ': déjà dans ton maintien, donc pas ajoutées à ton budget'}.</p>
     <div class="list">${list.map((s) => `<button class="entry" data-sid="${esc(s.id)}"><span>${esc(s.name)}<small>${s.steps ? `${fmt(s.steps)} pas, environ ${s.min} min` : s.min ? s.min + ' min' : 'saisie manuelle'}</small></span><b>${fmt(s.kcal)} kcal</b></button>`).join('')}</div>
-    <button class="btn wide" id="sladd">Ajouter du sport</button>`);
+    <button class="btn wide" id="sladd">Ajouter du sport</button>`, { redraw: () => openSportList(k) });
   $$('[data-sid]').forEach((b) => b.onclick = () => openSport(peekDay(k).sport.find((s) => s.id === b.dataset.sid)));
   $('#sladd').onclick = () => openSport();
 }
@@ -584,7 +586,8 @@ function removeEntries(ids, date, meal) {
 /* ============ Feuille (bottom sheet) ============ */
 // o.back : fonction qui rouvre la feuille précédente (affiche la flèche de retour).
 // o.onClose : ménage à la fermeture (caméra). o.tall : hauteur fixe, pour les listes.
-let sheetOnClose = null;
+// o.redraw : redessine la feuille après « Annuler », si elle montre ce qui vient de changer.
+let sheetOnClose = null, sheetRedraw = null;
 function openSheet(title, html, o = {}) {
   const sh = $('#sheet');
   if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); }
@@ -593,7 +596,7 @@ function openSheet(title, html, o = {}) {
   sh.style.transform = ''; sh.hidden = false; $('#sheet-backdrop').hidden = false;
   document.body.classList.add('noscroll');
   sh.scrollTop = 0;
-  sheetOnClose = o.onClose || null;
+  sheetOnClose = o.onClose || null; sheetRedraw = o.redraw || null;
   sh.querySelector('[data-close]').onclick = closeSheet;
   if (o.back) sh.querySelector('[data-back]').onclick = o.back;
   dragToClose(sh);
@@ -601,7 +604,7 @@ function openSheet(title, html, o = {}) {
 }
 function closeSheet() {
   if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); }
-  ses = null;
+  ses = null; sheetRedraw = null;
   $('#sheet').hidden = true; $('#sheet-backdrop').hidden = true; $('#sheet').innerHTML = '';
   document.body.classList.remove('noscroll');
   hiddenAt = 0; rollDay(); playJournal();

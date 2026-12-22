@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Strates en trois tons</title>
+<meta name="claude:search" content="Page de comparaison de trois versions sobres de la mise en page Strates, pour une app de suivi des calories sur iPhone : Lac (bleus), Collines (verts) et Ardoise (gris et miel). On change de maquette, d'heure et de mode sombre. Données d'exemple.">
+<style>
+:root{color-scheme:light dark;--fond:light-dark(#fff,#17191a);--texte:light-dark(#16181a,#f1f2f2);--texte2:light-dark(#565b5e,#b2b7ba);--trait:light-dark(#d9dcde,#3a3e41);--scene:#6d7072}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;margin:0}[hidden]{display:none!important}
+html,body{height:100%}
+body{display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--scene);color:var(--texte);font:16px/1.5 system-ui,-apple-system,sans-serif}
+button{font:600 14px/1 system-ui,sans-serif;color:inherit;background:none;border:0;cursor:pointer;min-height:40px;border-radius:9px;padding:0 9px;white-space:nowrap}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+header{background:#1f2123;color:#fff;padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;display:flex;flex-wrap:wrap;gap:4px 24px;justify-content:center}
+header div{display:flex;gap:4px;justify-content:center}
+.choix{flex:1 0 100%;background:#34373a;border-radius:11px;padding:2px;max-width:520px}.choix button{flex:1;font-size:16px}
+[aria-pressed=true]{background:#fff;color:#16181a}
+.rej{width:40px;padding:0;display:grid;place-items:center}.rej svg{width:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+main{display:grid;min-height:0}
+iframe{width:100%;height:100%;border:0;display:block;grid-area:1/1}
+.fiche{grid-area:1/1;overflow-y:auto;background:var(--fond);padding:22px 18px calc(32px + env(safe-area-inset-bottom));display:none}
+.voir .fiche{display:block}
+.fiche h1{font-size:34px;line-height:1.05;letter-spacing:-.02em}.fiche h2{font-size:18px;margin:26px 0 8px}
+.fiche p{max-width:64ch}.fiche h1+p{font-size:18px;line-height:1.45;margin-top:10px}
+.pal{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));border-radius:10px;overflow:hidden;margin-top:8px}
+.pal span{padding:26px 8px 8px;font-size:13px;line-height:1.3}.pal b{display:block}
+.pal+p{font-size:14px;color:var(--texte2);margin-top:4px}
+dl{display:grid;gap:12px}dt{font-weight:700}dd{margin:0;color:var(--texte2);max-width:64ch}
+.faits{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 20px;margin-top:26px;border-top:2px solid var(--texte);padding-top:14px}
+.faits b{display:block;font-size:24px;line-height:1.15;margin-bottom:3px}.faits span{color:var(--texte2);font-size:15px;line-height:1.4;display:block}
+.petit{font-size:14px;color:var(--texte2);margin-top:26px}
+@media(min-width:1000px){main{grid-template-columns:540px minmax(0,1fr)}.fiche{grid-area:auto;display:block;padding:36px 48px}.bfiche{display:none}.choix{flex:0 1 440px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="choix" role="group" aria-label="Direction"></div>
+  <div role="group" aria-label="Réglages de la maquette"><button data-h="matin">7 h 45</button><button data-h="aprem">14 h</button><button data-h="soir">21 h</button><button id="sombre" aria-pressed="false">Sombre</button><button id="rejouer" class="rej" aria-label="Rejouer l'ouverture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5"/></svg></button><button id="fiche" class="bfiche" aria-pressed="false">Fiche</button></div>
+</header>
+<main><iframe title="Maquette interactive"></iframe><article class="fiche"></article></main>
+<script>
+{
+const COMMUN = ['Gros', "l'écran du jour est à recomposer, avec un calcul d'épaisseur. C'est pareil pour les trois : le choix ne dépend que de ton goût"], G2 = ['2 gestes', "comme aujourd'hui, mais toute la bande du repas se touche"];
+const D = [
+  { f: '1-lac', nom: 'Lac',
+    amb: "Une seule couleur, le bleu, du plus profond en bas au plus clair en haut. Chaque repas fait monter le niveau de l'eau. Pas de rectangle : le chiffre est posé directement sur le fond.",
+    clair: [['Fond', '#F4F7FA', 0], ['Collations', '#CADCEB', 0], ['Soir', '#93B6D6', 0], ['Midi', '#3F6E9F', 1], ['Matin', '#1D3F66', 1], ['Boutons', '#23507F', 1], ['Texte', '#14263C', 1]],
+    sombre: [['Fond', '#0F1925', 1], ['Collations', '#213A55', 1], ['Soir', '#33587F', 1], ['Midi', '#5D8CBB', 0], ['Matin', '#A3C4E2', 0], ['Boutons', '#9CC0E2', 0], ['Texte', '#EAF0F6', 0]],
+    pol: "Hanken Grotesk, seule. Chiffre du jour en 104 points, le plus grand des trois.",
+    anim: [["Ajout (la signature)", "Le niveau monte et toutes les vagues remuent, puis l'eau redevient plate. 0,6 seconde."], ["Ouverture", "Les couches montent, les vagues se croisent et se calment."], ["Changement de jour", "Les vagues partent dans le sens où tu vas."]],
+    gestes: G2, effort: COMMUN, non: "Le bleu est la couleur la plus courante des apps : c'est la plus apaisante, pas la plus originale." },
+  { f: '2-collines', nom: 'Collines',
+    amb: "Une seule couleur, le vert, en collines qui pâlissent au loin comme dans un paysage. De fines lignes de niveau, comme sur une carte de randonnée. Le chiffre est dans un rectangle clair, à peine teinté.",
+    clair: [['Fond', '#F7F8F4', 0], ['Rectangle', '#E6EDE5', 0], ['Collations', '#CFDDD1', 0], ['Soir', '#9DBBA7', 0], ['Midi', '#4A7560', 1], ['Matin', '#234536', 1], ['Boutons', '#2F5D47', 1], ['Texte', '#1B2A22', 1]],
+    sombre: [['Fond', '#111814', 1], ['Rectangle', '#1D2822', 1], ['Collations', '#264135', 1], ['Soir', '#3C6350', 1], ['Midi', '#6B9A80', 0], ['Matin', '#AFCDB8', 0], ['Boutons', '#A9CBB4', 0], ['Texte', '#ECF1EC', 0]],
+    pol: "Gabarito, seule : la même que dans Strates. Chiffre du jour en 84 points.",
+    anim: [["Ajout (la signature)", "La colline se soulève, puis ses lignes de niveau se dessinent de gauche à droite. 0,5 seconde."], ["Ouverture", "Le paysage monte, puis toutes les lignes se tracent."], ["Changement de jour", "Le relief d'un jour se transforme en celui de l'autre."]],
+    gestes: G2, effort: COMMUN, non: "Les lignes passent derrière les textes. Elles sont très pâles, mais c'est l'écran le plus dessiné des trois." },
+  { f: '3-ardoise', nom: 'Ardoise',
+    amb: "Des gris, et une seule touche de miel. Les repas sont des dalles d'ardoise, taillées droit. Le rectangle sombre reprend celui de Pupitre, avec le chiffre à droite.",
+    clair: [['Fond', '#F3F4F5', 0], ['Rectangle', '#1D2226', 1], ['Miel', '#EBC065', 0], ['Collations', '#D6DADD', 0], ['Soir', '#B0B7BD', 0], ['Midi', '#626B73', 1], ['Matin', '#3A4249', 1], ['Texte', '#1D2226', 1]],
+    sombre: [['Fond', '#14171A', 1], ['Rectangle', '#22272B', 1], ['Miel', '#EBC065', 0], ['Collations', '#333A40', 1], ['Soir', '#4E575E', 1], ['Midi', '#838C94', 0], ['Matin', '#B4BBC1', 0], ['Texte', '#EEF0F2', 0]],
+    pol: "Barlow, seule : la même que dans Pupitre. Chiffre du jour en 88 points.",
+    anim: [["Ajout (la signature)", "La dalle tombe, et toute la pile se tasse d'un cran sous le poids. 0,4 seconde."], ["Ouverture", "Les dalles se posent l'une après l'autre."], ["Changement de jour", "Chaque dalle change d'épaisseur."]],
+    gestes: G2, effort: COMMUN, non: "C'est la plus sobre, donc aussi la plus froide. Sans le miel, elle serait triste." },
+];
+const $ = (s) => document.querySelector(s), cadre = $('iframe'), e = { d: 0, h: 'matin', t: 'clair', n: 1 };
+const pal = (l) => `<div class="pal">${l.map(([n, c, b]) => `<span style="background:${c};color:${b ? '#fff' : '#111'}"><b>${n}</b>${c}</span>`).join('')}</div>`;
+function montre() {
+  const d = D[e.d];
+  cadre.src = `${d.f}.html#integre-${e.h}-${e.t}-${e.n}`;
+  document.querySelectorAll('[data-d]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.d === e.d));
+  document.querySelectorAll('[data-h]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.h === e.h));
+  $('#sombre').setAttribute('aria-pressed', e.t === 'sombre');
+  $('.fiche').innerHTML = `<h1>${d.nom}</h1><p>${d.amb}</p>
+    <h2>Palette, mode clair</h2>${pal(d.clair)}<h2>Palette, mode sombre</h2>${pal(d.sombre)}
+    <h2>Polices</h2><p>${d.pol} Licence libre, livrable avec l'app pour marcher hors connexion.</p>
+    <h2>Animations</h2><dl>${d.anim.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
+    <div class="faits"><div><b>${d.gestes[0]}</b><span>pour un aliment déjà connu, ${d.gestes[1]}</span></div><div><b>${d.effort[0]}</b><span>effort pour l'appliquer : ${d.effort[1]}</span></div></div>
+    <h2>La limite</h2><p>${d.non}</p>
+    <p class="petit">Repas, poids et objectif inventés pour la maquette. Valeurs des aliments : Base de données suisse des valeurs nutritives (OSAV). Résumé, Profil et sport ne sont pas maquettés.</p>`;
+}
+$('.choix').innerHTML = D.map((d, i) => `<button data-d="${i}">${d.nom}</button>`).join('');
+const fiche = (v) => { document.body.classList.toggle('voir', v); $('#fiche').setAttribute('aria-pressed', v); };
+$('header').onclick = (ev) => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.d) { e.d = +b.dataset.d; $('.fiche').scrollTop = 0; } else if (b.dataset.h) { e.h = b.dataset.h; e.n++; fiche(false); }
+  else if (b.id === 'sombre') e.t = e.t === 'clair' ? 'sombre' : 'clair'; else if (b.id === 'rejouer') { e.n++; fiche(false); } else return fiche(!document.body.classList.contains('voir'));
+  montre();
+};
+montre();
+}
+</script>
+</body>
+</html>

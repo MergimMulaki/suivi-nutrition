@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trois directions visuelles</title>
+<meta name="claude:search" content="Page de comparaison de trois directions visuelles pour une app de suivi des calories sur iPhone : Strates, Pupitre et Encre bleue. On passe d'une maquette interactive à l'autre, on change l'heure et le mode sombre, et chaque fiche donne palette, polices, animations et effort. Données d'exemple.">
+<style>
+:root{color-scheme:light dark;--fond:light-dark(#fff,#17191a);--texte:light-dark(#16181a,#f1f2f2);--texte2:light-dark(#565b5e,#b2b7ba);--trait:light-dark(#d9dcde,#3a3e41);--scene:#6d7072}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0;margin:0}[hidden]{display:none!important}
+html,body{height:100%}
+body{display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--scene);color:var(--texte);font:16px/1.5 system-ui,-apple-system,sans-serif}
+button{font:600 14px/1 system-ui,sans-serif;color:inherit;background:none;border:0;cursor:pointer;min-height:40px;border-radius:9px;padding:0 9px;white-space:nowrap}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+header{background:#1f2123;color:#fff;padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;display:flex;flex-wrap:wrap;gap:4px 24px;justify-content:center}
+header div{display:flex;gap:4px;justify-content:center}
+.choix{flex:1 0 100%;background:#34373a;border-radius:11px;padding:2px;max-width:520px}.choix button{flex:1;font-size:16px}
+[aria-pressed=true]{background:#fff;color:#16181a}
+.rej{width:40px;padding:0;display:grid;place-items:center}.rej svg{width:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+main{display:grid;min-height:0}
+iframe{width:100%;height:100%;border:0;display:block;grid-area:1/1}
+.fiche{grid-area:1/1;overflow-y:auto;background:var(--fond);padding:22px 18px calc(32px + env(safe-area-inset-bottom));display:none}
+.voir .fiche{display:block}
+.fiche h1{font-size:34px;line-height:1.05;letter-spacing:-.02em}.fiche h2{font-size:18px;margin:26px 0 8px}
+.fiche p{max-width:64ch}.fiche h1+p{font-size:18px;line-height:1.45;margin-top:10px}
+.pal{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));border-radius:10px;overflow:hidden;margin-top:8px}
+.pal span{padding:26px 8px 8px;font-size:13px;line-height:1.3}.pal b{display:block}
+.pal+p{font-size:14px;color:var(--texte2);margin-top:4px}
+dl{display:grid;gap:12px}dt{font-weight:700}dd{margin:0;color:var(--texte2);max-width:64ch}
+.faits{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px 20px;margin-top:26px;border-top:2px solid var(--texte);padding-top:14px}
+.faits b{display:block;font-size:24px;line-height:1.15;margin-bottom:3px}.faits span{color:var(--texte2);font-size:15px;line-height:1.4;display:block}
+.petit{font-size:14px;color:var(--texte2);margin-top:26px}
+@media(min-width:1000px){main{grid-template-columns:540px minmax(0,1fr)}.fiche{grid-area:auto;display:block;padding:36px 48px}.bfiche{display:none}.choix{flex:0 1 440px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="choix" role="group" aria-label="Direction"></div>
+  <div role="group" aria-label="Réglages de la maquette"><button data-h="matin">7 h 45</button><button data-h="aprem">14 h</button><button data-h="soir">21 h</button><button id="sombre" aria-pressed="false">Sombre</button><button id="rejouer" class="rej" aria-label="Rejouer l'ouverture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5"/></svg></button><button id="fiche" class="bfiche" aria-pressed="false">Fiche</button></div>
+</header>
+<main><iframe title="Maquette interactive"></iframe><article class="fiche"></article></main>
+<script>
+{
+const D = [
+  { f: '1-strates', nom: 'Strates',
+    amb: "Une coupe de terrain. Le ciel pâle est ce qu'il te reste, et chaque repas dépose une couche de terre dont l'épaisseur suit ses calories. Chaque journée prend un relief différent.",
+    clair: [['Ciel', '#DCE7E6', 0], ['Terre cuite', '#A5431F', 1], ['Pétrole', '#1E5A66', 1], ['Ocre, matin', '#E3B36B', 0], ['Brique, midi', '#B5512F', 1], ['Brun, soir', '#6B2A1E', 1], ['Mousse, collations', '#A9A96F', 0], ['Texte', '#2A1A12', 1]],
+    sombre: [['Nuit', '#10191C', 1], ['Terre cuite', '#EE8F66', 0], ['Pétrole', '#1E5A66', 1], ['Ocre, matin', '#C9974F', 0], ['Brique, midi', '#D9774F', 0], ['Brun, soir', '#98523F', 1], ['Mousse, collations', '#9A9A62', 0], ['Texte', '#F1ECE4', 0]],
+    pol: "Gabarito, seule. Chiffre du jour en 88 points extra-gras, noms des repas en 17, petits textes en 13.",
+    anim: [["Ajout (la signature)", "La couche tombe et se tasse sur la pile, et le chiffre descend à l'impact. 0,4 seconde."], ["Ouverture", "Les couches montent l'une après l'autre, du matin aux collations. 0,4 seconde en tout."], ["Changement de jour", "Chaque couche passe de l'épaisseur d'un jour à celle de l'autre : tu vois quel repas a grossi."]],
+    gestes: ['2 gestes', "comme aujourd'hui, mais toute la bande du repas se touche"], effort: ['Gros', "l'écran du jour est à recomposer, avec un calcul d'épaisseur"], non: "Pas pour toi si lire la journée de bas en haut te gêne : le matin est en bas, comme la première couche." },
+  { f: '2-pupitre', nom: 'Pupitre',
+    amb: "Une calculatrice de poche des années 80, sobre et solide. Un écran sombre en haut, de vraies touches en bas, une seule touche jaune d'œuf. Tu ouvres, tu appuies sur ton aliment, le compteur tourne, c'est fini.",
+    clair: [['Boîtier', '#DFE3E6', 0], ['Touche', '#FFFFFF', 0], ['Écran', '#1D2226', 1], ["Jaune d'œuf", '#FFC21A', 0], ['Bleu, liens', '#1B6A8C', 1], ['Glucides, écran', '#8FD0E8', 0], ['Lipides, écran', '#B9D48A', 0], ['Texte', '#16191C', 1]],
+    sombre: [['Boîtier', '#1A1E21', 1], ['Touche', '#2B3136', 1], ['Écran', '#0A0C0D', 1], ["Jaune d'œuf", '#FFC21A', 0], ['Bleu, liens', '#7CC4E4', 0], ['Glucides, écran', '#8FD0E8', 0], ['Lipides, écran', '#B9D48A', 0], ['Texte', '#F4F6F7', 0]],
+    pol: "Barlow pour les chiffres et les textes, Barlow Semi Condensed pour les noms sur les touches. Chiffre du jour en 80 points, aligné à droite comme sur une calculatrice.",
+    anim: [["Ajout (la signature)", "La touche s'enfonce, puis chaque chiffre roule comme un compteur kilométrique, unités d'abord. 0,4 seconde."], ["Ouverture", "Le compteur roule jusqu'à sa valeur. Les touches répondent tout de suite."], ["Changement de jour", "Seuls les chiffres roulent : même appareil, autre jour."]],
+    gestes: ['1 geste', "si l'aliment est au clavier, 2 sinon ; aujourd'hui, c'est toujours 2"], effort: ['Gros', "le plus long des trois : l'app doit apprendre à ne changer que l'écran et la touche, et à choisir les 8 aliments"], non: "Pas pour toi si tu cherches du calme et du vide : c'est l'écran le plus dense." },
+  { f: '3-encre-bleue', nom: 'Encre bleue',
+    amb: "Le buvard rose et l'encre bleue de l'école, traités comme une affiche. Un chiffre géant, des mots, aucune carte. Le chiffre est lui-même la jauge : plein d'encre le matin, il se vide à mesure que tu manges.",
+    clair: [['Buvard', '#FBD3DA', 0], ['Encre', '#1B1F8A', 1], ['Encre retirée', '#6C70C0', 1], ['Encre verte', '#0A6B4F', 1], ['Rose soutenu', '#F3B9C4', 0], ['Papier', '#FFF4F5', 0], ['Rouge du prof', '#B52A17', 1]],
+    sombre: [['Encre de nuit', '#12143F', 1], ['Rose', '#FBD3DA', 0], ['Rose retiré', '#7A6C97', 1], ['Encre verte', '#5FD0A6', 0], ['Surface', '#1E2158', 1], ['Surface 2', '#2D3175', 1], ['Rouge du prof', '#FF8A73', 0]],
+    pol: "Archivo, seule, en version étroite pour les titres et normale pour les textes. Chiffre du jour en 168 points, repas du moment en 68.",
+    anim: [["Ajout (la signature)", "L'encre se retire du chiffre pendant qu'il descend. La feuille d'ajout s'arrête sous le chiffre, donc tu le vois à chaque « + ». 0,4 seconde."], ["Ouverture", "L'encre remplit le chiffre de gauche à droite, jusqu'au niveau restant."], ["Changement de jour", "L'affiche glisse dans le sens du temps."]],
+    gestes: ['2 gestes', "comme aujourd'hui, mais tu vois l'effet sans fermer la feuille"], effort: ['Moyen', "surtout du texte, donc le plus simple des trois à écrire"], non: "Pas pour toi si un écran rose te gêne, ou si tu repères les repas grâce aux icônes." },
+];
+const $ = (s) => document.querySelector(s), cadre = $('iframe'), e = { d: 0, h: 'matin', t: 'clair', n: 1 };
+const pal = (l) => `<div class="pal">${l.map(([n, c, b]) => `<span style="background:${c};color:${b ? '#fff' : '#111'}"><b>${n}</b>${c}</span>`).join('')}</div>`;
+function montre() {
+  const d = D[e.d];
+  cadre.src = `${d.f}.html#integre-${e.h}-${e.t}-${e.n}`;
+  document.querySelectorAll('[data-d]').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.d === e.d));
+  document.querySelectorAll('[data-h]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.h === e.h));
+  $('#sombre').setAttribute('aria-pressed', e.t === 'sombre');
+  $('.fiche').innerHTML = `<h1>${d.nom}</h1><p>${d.amb}</p>
+    <h2>Palette, mode clair</h2>${pal(d.clair)}<h2>Palette, mode sombre</h2>${pal(d.sombre)}
+    <h2>Polices</h2><p>${d.pol} Licence libre, livrable avec l'app pour marcher hors connexion.</p>
+    <h2>Animations</h2><dl>${d.anim.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
+    <div class="faits"><div><b>${d.gestes[0]}</b><span>pour un aliment déjà connu, ${d.gestes[1]}</span></div><div><b>${d.effort[0]}</b><span>effort pour l'appliquer : ${d.effort[1]}</span></div></div>
+    <h2>La limite</h2><p>${d.non}</p>
+    <p class="petit">Repas, poids et objectif inventés pour la maquette. Valeurs des aliments : Base de données suisse des valeurs nutritives (OSAV). Résumé, Profil et sport ne sont pas maquettés.</p>`;
+}
+$('.choix').innerHTML = D.map((d, i) => `<button data-d="${i}">${d.nom}</button>`).join('');
+const fiche = (v) => { document.body.classList.toggle('voir', v); $('#fiche').setAttribute('aria-pressed', v); };
+$('header').onclick = (ev) => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.d) { e.d = +b.dataset.d; $('.fiche').scrollTop = 0; } else if (b.dataset.h) { e.h = b.dataset.h; e.n++; fiche(false); }
+  else if (b.id === 'sombre') e.t = e.t === 'clair' ? 'sombre' : 'clair'; else if (b.id === 'rejouer') { e.n++; fiche(false); } else return fiche(!document.body.classList.contains('voir'));
+  montre();
+};
+montre();
+}
+</script>
+</body>
+</html>
